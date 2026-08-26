@@ -4,331 +4,576 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
+    <meta
+        name="description"
+        content="Business Builder — discover, build and grow your next business."
+    >
+
     <title>Business Builder</title>
 
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
     <link rel="stylesheet" href="style.css">
+
+    <script src="https://unpkg.com/lucide@latest"></script>
 </head>
+
 
 <body>
 
-    <!-- AUTH MODAL -->
-<div id="authModal" class="auth-modal hidden">
+<!-- =========================================================
+     AUTH
+========================================================= -->
 
-    <div class="auth-box">
+<div
+    id="authModal"
+    class="modal hidden"
+>
+    <div
+        class="modal-backdrop"
+        data-action="close-auth"
+    ></div>
 
-        <button class="auth-close" onclick="closeAuth()">
-            ✕
+    <div class="auth-card">
+
+        <button
+            class="modal-close"
+            type="button"
+            data-action="close-auth"
+            aria-label="Close"
+        >
+            <i data-lucide="x"></i>
         </button>
 
-        <div class="auth-logo">
-            🚀
+
+        <div class="auth-icon">
+            <i data-lucide="sparkles"></i>
         </div>
 
-        <h2 id="authTitle">Welcome back</h2>
 
-        <p id="authSubtitle">
-            Log in to your Business Builder account.
+        <p class="eyebrow">
+            BUSINESS BUILDER
+        </p>
+
+        <h2 id="authTitle">
+            Welcome back
+        </h2>
+
+        <p
+            id="authSubtitle"
+            class="muted"
+        >
+            Log in to continue building your business.
         </p>
 
 
-        <div id="signupNameContainer" class="hidden">
+        <form id="authForm">
 
-            <label>Your name</label>
-
-            <input
-                id="signupName"
-                type="text"
-                placeholder="Your name"
+            <div
+                id="signupNameWrap"
+                class="field hidden"
             >
+                <label for="signupName">
+                    Your name
+                </label>
 
-        </div>
-
-
-        <label>Email</label>
-
-        <input
-            id="authEmail"
-            type="email"
-            placeholder="you@example.com"
-        >
-
-
-        <label>Password</label>
-
-        <input
-            id="authPassword"
-            type="password"
-            placeholder="Password"
-        >
+                <input
+                    id="signupName"
+                    type="text"
+                    autocomplete="name"
+                    placeholder="Your name"
+                >
+            </div>
 
 
-        <button
-            class="primary-button full-button"
-            onclick="handleAuth()"
-        >
-            <span id="authButtonText">
+            <div class="field">
+
+                <label for="authEmail">
+                    Email
+                </label>
+
+                <input
+                    id="authEmail"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="you@example.com"
+                    required
+                >
+
+            </div>
+
+
+            <div class="field">
+
+                <label for="authPassword">
+                    Password
+                </label>
+
+                <input
+                    id="authPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Your password"
+                    minlength="6"
+                    required
+                >
+
+            </div>
+
+
+            <button
+                id="authSubmit"
+                class="button primary full"
+                type="submit"
+            >
                 Log In
-            </span>
-        </button>
+            </button>
+
+        </form>
 
 
-        <p id="authMessage" class="auth-message"></p>
+        <p
+            id="authMessage"
+            class="form-message"
+        ></p>
 
 
         <button
-            class="auth-switch"
-            onclick="switchAuthMode()"
             id="authSwitch"
+            class="text-button"
+            type="button"
+            data-action="switch-auth"
         >
             Don't have an account? Sign up
         </button>
 
     </div>
+</div>
+
+
+<!-- =========================================================
+     PROFILE MENU
+========================================================= -->
+
+<div
+    id="profileMenu"
+    class="profile-menu hidden"
+>
+
+    <button
+        type="button"
+        data-action="open-profile"
+    >
+        <i data-lucide="user-round"></i>
+        <span>Profile</span>
+    </button>
+
+
+    <button
+        type="button"
+        data-action="logout"
+    >
+        <i data-lucide="log-out"></i>
+        <span>Log out</span>
+    </button>
 
 </div>
 
-    <!-- TOP BAR -->
-    <header class="topbar">
 
-        <div class="brand">
-            <span class="brand-icon">🚀</span>
-            <span>Business Builder</span>
+<!-- =========================================================
+     TOP BAR
+========================================================= -->
+
+<header class="topbar">
+
+    <div class="brand">
+
+        <div class="brand-mark">
+            <i data-lucide="sparkles"></i>
         </div>
 
-        <div class="top-actions">
 
-<div class="credit-pill" id="creditPill">
-    ⚡ <span id="creditAmount">50</span>
-</div>
+        <div class="brand-copy">
 
-            <button class="profile-button"
-         onclick="openProfile()">
-                <span>👤</span>
-                <span>Profile</span>
-            </button>
+            <strong>
+                Business Builder
+            </strong>
+
+            <span>
+                AI business co-pilot
+            </span>
+
         </div>
 
-    </header>
+    </div>
 
 
-    <!-- APP -->
-    <div class="app">
+    <div class="topbar-actions">
 
-        <!-- SIDEBAR -->
-        <aside class="sidebar">
+        <button
+            id="creditPill"
+            class="credit-pill"
+            type="button"
+            data-action="open-plans"
+        >
 
-            <button class="nav-item active" onclick="showPage('home')" id="nav-home">
-                🏠
-                <span>Home</span>
-            </button>
+            <i data-lucide="zap"></i>
 
-            <button class="nav-item" onclick="showPage('discover')" id="nav-discover">
-                🔎
-                <span>Discover</span>
-            </button>
+            <strong id="creditAmount">
+                —
+            </strong>
 
-            <button class="nav-item" onclick="showPage('businesses')" id="nav-businesses">
-                🏢
-                <span>My Businesses</span>
-            </button>
+            <small>
+                credits
+            </small>
 
-            <button class="nav-item" onclick="showPage('assistant')" id="nav-assistant">
-                🤖
-                <span>AI Assistant</span>
-            </button>
+        </button>
 
-            <div class="sidebar-bottom">
 
-                <button class="nav-item" onclick="showPage('profile')" id="nav-profile">
-                    👤
-                    <span>Profile</span>
+        <button
+            id="accountButton"
+            class="account-button"
+            type="button"
+            data-action="account"
+        >
+
+            <i data-lucide="user-round"></i>
+
+            <span id="accountLabel">
+                Log in
+            </span>
+
+        </button>
+
+    </div>
+
+</header>
+
+
+<!-- =========================================================
+     APP
+========================================================= -->
+
+<div class="app">
+
+
+    <!-- =====================================================
+         SIDEBAR
+    ===================================================== -->
+<aside class="sidebar">
+
+    <nav class="nav-main">
+
+        <button
+            class="nav-item active"
+            data-page="home"
+            type="button"
+        >
+            <i data-lucide="house"></i>
+            <span>Home</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="discover"
+            type="button"
+        >
+            <i data-lucide="compass"></i>
+            <span>Discover</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="businesses"
+            type="button"
+        >
+            <i data-lucide="briefcase-business"></i>
+            <span>My Businesses</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="assistant"
+            type="button"
+        >
+            <i data-lucide="message-square"></i>
+            <span>AI    Co-Founder</span>
+        </button>
+
+    </nav>
+
+
+    <div class="sidebar-spacer"></div>
+
+
+    <nav class="nav-bottom">
+
+        <button
+            class="nav-item"
+            data-page="profile"
+            type="button"
+        >
+            <i data-lucide="user-round"></i>
+            <span>Profile</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="settings"
+            type="button"
+        >
+            <i data-lucide="settings"></i>
+            <span>Settings</span>
+        </button>
+
+    </nav>
+
+</aside>
+    
+    <!-- =====================================================
+         MAIN
+    ===================================================== -->
+
+    <main class="main">
+
+
+        <!-- =================================================
+             HOME
+        ================================================= -->
+
+       <section id="page-home" class="page active-page">
+
+    <div class="hero">
+
+        <div class="hero-copy">
+
+            <p class="eyebrow">
+                YOUR AI BUSINESS CO-PILOT
+            </p>
+
+            <h1>
+                Build your next
+                <span>business.</span>
+            </h1>
+
+            <p class="hero-text">
+                Discover realistic business opportunities based on
+                your skills, budget, interests, time and goals —
+                then turn the right idea into a real workspace.
+            </p>
+
+            <div class="hero-actions">
+
+                <button
+                    class="button primary"
+                    type="button"
+                    data-action="start-building"
+                >
+                    Start Building
+                    <i data-lucide="arrow-right"></i>
                 </button>
 
-                <button class="nav-item" onclick="showPage('settings')" id="nav-settings">
-                    ⚙️
-                    <span>Settings</span>
+                <button
+                    class="button secondary"
+                    type="button"
+                    data-action="home-login"
+                >
+                    Log In
                 </button>
 
             </div>
 
-        </aside>
+        </div>
+
+    </div>
 
 
-        <!-- MAIN CONTENT -->
-        <main class="main">
+    <div class="feature-grid">
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="compass"></i>
+            </div>
+
+            <h3>
+                Discover
+            </h3>
+
+            <p>
+                Find opportunities matched to your actual
+                situation instead of generic ideas.
+            </p>
+
+        </article>
 
 
-            <!-- HOME -->
-            <section id="page-home" class="page active-page">
+        <article class="feature-card">
 
-                <div class="welcome">
+            <div class="feature-icon">
+                <i data-lucide="route"></i>
+            </div>
+
+            <h3>
+                Build
+            </h3>
+
+            <p>
+                Turn an opportunity into a practical roadmap
+                with useful tasks and milestones.
+            </p>
+
+        </article>
+
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="rocket"></i>
+            </div>
+
+            <h3>
+                Launch
+            </h3>
+
+            <p>
+                Work through validation, product development,
+                marketing and customer acquisition.
+            </p>
+
+        </article>
+
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="trending-up"></i>
+            </div>
+
+            <h3>
+                Grow
+            </h3>
+
+            <p>
+                Get AI guidance based on what is actually
+                happening inside your workspace.
+            </p>
+
+        </article>
+
+    </div>
+
+</section>
+
+
+        <!-- =================================================
+             DISCOVER
+        ================================================= -->
+
+        <section
+            id="page-discover"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    OPPORTUNITY ENGINE
+                </p>
+
+                <h2>
+                    Tell us about yourself.
+                </h2>
+
+                <p>
+                    Give Business Builder enough context to find
+                    opportunities that actually make sense for you.
+                </p>
+
+            </div>
+
+
+            <form
+                id="discoverForm"
+                class="panel"
+            >
+
+                <div class="form-progress">
 
                     <div>
-                        <p class="eyebrow">YOUR AI BUSINESS CO-PILOT</p>
 
-                        <h1>
-                            Build your next
-                            <span>business.</span>
-                        </h1>
+                        <span>
+                            Profile completeness
+                        </span>
 
-                        <p class="subtitle">
-                            Business Builder analyzes your situation,
-                            finds opportunities and helps you turn them
-                            into real businesses.
-                        </p>
+                        <strong id="formProgressText">
+                            0%
+                        </strong>
 
-                        <button class="primary-button" onclick="showPage('discover')">
-                            Start Building 🚀
-                        </button>
-                        <button class="secondary-button" onclick="openAuth('login')">
-                        Log In
-                        </button>
+                    </div>
+
+
+                    <div class="progress-track">
+
+                        <span
+                            id="formProgressBar"
+                        ></span>
+
                     </div>
 
                 </div>
 
 
-                <div class="feature-grid">
-
-                    <div class="feature-card">
-                        <div class="feature-icon">🧠</div>
-                        <h3>Discover</h3>
-                        <p>
-                            Find business opportunities that actually
-                            fit your skills, resources and goals.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">🏗️</div>
-                        <h3>Build</h3>
-                        <p>
-                            Turn an opportunity into a complete
-                            business strategy.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">🚀</div>
-                        <h3>Launch</h3>
-                        <p>
-                            Create the assets and plans needed
-                            to start.
-                        </p>
-                    </div>
-
-                    <div class="feature-card">
-                        <div class="feature-icon">🤖</div>
-                        <h3>Grow</h3>
-                        <p>
-                            Use AI to analyze your business and
-                            help you improve it.
-                        </p>
-                    </div>
-
-                </div>
-
-            </section>
+                <div class="form-grid">
 
 
-            <!-- DISCOVER -->
-            <section id="page-discover" class="page">
+                    <div class="field">
 
-                <div class="page-header">
-
-                    <p class="eyebrow">OPPORTUNITY ENGINE</p>
-
-                    <h2>Tell us about yourself.</h2>
-
-                    <p>
-                        The more information you provide, the better
-                        Business Builder can understand what fits you.
-                    </p>
-
-                </div>
-
-
-                <div class="form-card">
-
-                    <div class="form-section">
-
-                        <h3>💰 Money</h3>
-
-                        <label>Starting budget</label>
+                        <label for="budget">
+                            Starting budget
+                        </label>
 
                         <select id="budget">
-                            <option value="0">₹0</option>
-                            <option value="5000">₹1,000 – ₹5,000</option>
-                            <option value="25000">₹5,000 – ₹25,000</option>
-                            <option value="50000">₹25,000+</option>
+
+                            <option value="0">
+                                ₹0
+                            </option>
+
+                            <option value="5000">
+                                ₹1,000 – ₹5,000
+                            </option>
+
+                            <option value="25000">
+                                ₹5,000 – ₹25,000
+                            </option>
+
+                            <option value="50000">
+                                ₹25,000+
+                            </option>
+
                         </select>
 
                     </div>
 
 
-                    <div class="form-section">
+                    <div class="field">
 
-                        <h3>🧠 Skills & interests</h3>
-
-                        <label>What are you good at?</label>
-
-                        <input
-                            id="skills"
-                            type="text"
-                            placeholder="Gaming, editing, coding..."
-                        >
-
-                        <label>What are you interested in?</label>
-
-                        <input
-                            id="interests"
-                            type="text"
-                            placeholder="Gaming, fashion, technology..."
-                        >
-
-                    </div>
-                    <!-- USER VISION -->
-<div class="form-section">
-
-    <h3>💡 Your Vision</h3>
-
-    <label>What do you want to build or achieve?</label>
-
-    <textarea
-        id="vision"
-        class="vision-input"
-        rows="5"
-        placeholder="Tell Business Builder what you have in mind...
-
-Example:
-I want to build an AI website for students.
-
-Or:
-I want to start a video editing business.
-
-Or:
-I want to make a Roblox game.
-
-You can be as specific or as vague as you want."
-    ></textarea>
-
-    <label>Anything else we should know?</label>
-
-    <textarea
-        id="additionalInfo"
-        class="vision-input"
-        rows="4"
-        placeholder="Your goals, limitations, preferences, ideas, etc."
-    ></textarea>
-
-</div>
-
-
-                    <div class="form-section">
-
-                        <h3>⏰ Your time</h3>
-
-                        <label>Available time per day</label>
+                        <label for="time">
+                            Available time per day
+                        </label>
 
                         <select id="time">
 
@@ -352,14 +597,79 @@ You can be as specific or as vague as you want."
 
                     </div>
 
+                </div>
 
-                    <div class="form-section">
 
-                        <h3>🌎 Business preferences</h3>
+                <div class="field">
 
-                        <label>Business type</label>
+                    <label for="skills">
+                        What are you good at?
+                    </label>
 
-                        <select id="type">
+                    <input
+                        id="skills"
+                        type="text"
+                        placeholder="coding, editing, gaming, writing..."
+                    >
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="interests">
+                        What are you interested in?
+                    </label>
+
+                    <input
+                        id="interests"
+                        type="text"
+                        placeholder="AI, fashion, football, technology..."
+                    >
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="vision">
+                        What do you want to build or achieve?
+                    </label>
+
+                    <textarea
+                        id="vision"
+                        rows="5"
+                        placeholder="Example: I want to build an AI website for students."
+                    ></textarea>
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="additionalInfo">
+                        Anything else we should know?
+                    </label>
+
+                    <textarea
+                        id="additionalInfo"
+                        rows="4"
+                        placeholder="Your limitations, preferences, existing ideas, goals..."
+                    ></textarea>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <div class="field">
+
+                        <label for="businessType">
+                            Business type
+                        </label>
+
+                        <select id="businessType">
 
                             <option value="online">
                                 Online
@@ -375,8 +685,14 @@ You can be as specific or as vague as you want."
 
                         </select>
 
+                    </div>
 
-                        <label>Experience</label>
+
+                    <div class="field">
+
+                        <label for="experience">
+                            Experience
+                        </label>
 
                         <select id="experience">
 
@@ -396,212 +712,416 @@ You can be as specific or as vague as you want."
 
                     </div>
 
-
-                    <div class="form-section">
-
-                        <h3>🎯 Your goal</h3>
-
-                        <label>What are you trying to achieve?</label>
-
-                        <select id="goal">
-
-                            <option value="side">
-                                Side income
-                            </option>
-
-                            <option value="fulltime">
-                                Full-time business
-                            </option>
-
-                            <option value="startup">
-                                Build a startup
-                            </option>
-
-                            <option value="explore">
-                                Just exploring
-                            </option>
-
-                        </select>
-
-                    </div>
+                </div>
 
 
-                    <button
-                        class="primary-button full-button"
-                        onclick="findBusinesses()"
-                    >
-                        Analyze My Opportunities 🚀
-                    </button>
+                <div class="field">
+
+                    <label for="goal">
+                        Main goal
+                    </label>
+
+                    <select id="goal">
+
+                        <option value="side">
+                            Side income
+                        </option>
+
+                        <option value="fulltime">
+                            Full-time business
+                        </option>
+
+                        <option value="startup">
+                            Build a startup
+                        </option>
+
+                        <option value="explore">
+                            Explore possibilities
+                        </option>
+
+                    </select>
 
                 </div>
 
 
-                <div id="results" class="results hidden">
+                <button
+                    id="analyzeButton"
+                    class="button primary full"
+                    type="submit"
+                >
+                    Analyze My Opportunities
 
-                    <div class="page-header">
+                    <i data-lucide="arrow-right"></i>
+                </button>
 
-                        <p class="eyebrow">YOUR RESULTS</p>
+            </form>
 
-                        <h2>Opportunities for you</h2>
 
-                        <p>
-                            These are demonstration recommendations
-                            for the prototype.
+            <div
+                id="discoverResults"
+                class="results-section hidden"
+            >
+
+                <div class="section-heading">
+
+                    <div>
+
+                        <p class="eyebrow">
+                            YOUR RESULTS
+                        </p>
+
+                        <h2>
+                            Opportunities for you
+                        </h2>
+
+                        <p
+                            id="resultsSubtext"
+                            class="muted"
+                        >
+                            Personalized recommendations based on your profile.
                         </p>
 
                     </div>
 
-                    <div id="businessCards"></div>
 
-                </div>
-
-            </section>
-
-
-            <!-- BUSINESSES -->
-            <section id="page-businesses" class="page">
-
-                <div class="page-header">
-
-                    <p class="eyebrow">YOUR WORKSPACE</p>
-
-                    <h2>My Businesses</h2>
-
-                    <p>
-                        Businesses you build will appear here.
-                    </p>
-
-                </div>
-
-
-                <div class="empty-state">
-
-                    <div>🏢</div>
-
-                    <h3>No businesses yet</h3>
-
-                    <p>
-                        Discover an opportunity and build your
-                        first business.
-                    </p>
-
-                    <button
-                        class="primary-button"
-                        onclick="showPage('discover')"
+                    <div
+                        id="resultCount"
+                        class="result-count"
                     >
-                        Discover Opportunities
-                    </button>
-
-                </div>
-
-            </section>
-
-
-            <!-- AI ASSISTANT -->
-            <section id="page-assistant" class="page">
-
-                <div class="page-header">
-
-                    <p class="eyebrow">AI CO-FOUNDER</p>
-
-                    <h2>Business AI</h2>
-
-                    <p>
-                        Your future AI business assistant will live here.
-                    </p>
-
-                </div>
-
-
-                <div class="assistant-box">
-
-                    <div class="assistant-icon">🤖</div>
-
-                    <h3>Your AI Co-Founder</h3>
-
-                    <p>
-                        Soon you'll be able to ask your AI about
-                        strategy, marketing, sales, customers and growth.
-                    </p>
-
-                    <div class="coming-soon">
-                        AI Assistant — Coming in a later version
+                        0 ideas
                     </div>
 
                 </div>
 
-            </section>
+
+                <div
+                    id="businessCards"
+                    class="opportunity-grid"
+                ></div>
+
+            </div>
+
+        </section>
 
 
-            <!-- PROFILE -->
-            <section id="page-profile" class="page">
+        <!-- =================================================
+             BUSINESSES
+        ================================================= -->
 
-                <div class="page-header">
+        <section
+            id="page-businesses"
+            class="page"
+        >
 
-                    <p class="eyebrow">YOUR INFORMATION</p>
+            <div id="businessesContent"></div>
 
-                    <h2>Profile</h2>
+        </section>
 
-                    <p>
-                        Your profile will eventually power
-                        personalized business recommendations.
+
+        <!-- =================================================
+             ASSISTANT
+        ================================================= -->
+
+        <section
+            id="page-assistant"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    AI CO-FOUNDER
+                </p>
+
+                <h2>
+                    Business AI
+                </h2>
+
+                <p>
+                    Ask questions about strategy, marketing,
+                    product, customers, coding or your current business.
+                </p>
+
+            </div>
+
+
+            <div class="assistant-layout">
+
+
+                <aside class="assistant-sidebar panel">
+
+                    <div class="assistant-avatar">
+                        <i data-lucide="sparkles"></i>
+                    </div>
+
+
+                    <h3>
+                        Your AI Co-Founder
+                    </h3>
+
+
+                    <p class="muted">
+                        Your answers are personalized using your profile
+                        and current business workspace.
                     </p>
 
+
+                    <div class="assistant-tips">
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="What should I focus on next?"
+                        >
+                            <i data-lucide="arrow-right"></i>
+                            What should I do next?
+                        </button>
+
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="How can I validate this business idea?"
+                        >
+                            <i data-lucide="search"></i>
+                            How do I validate it?
+                        </button>
+
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="How can I get my first customers?"
+                        >
+                            <i data-lucide="users"></i>
+                            How do I get customers?
+                        </button>
+
+                    </div>
+
+                </aside>
+
+
+                <div class="assistant-chat panel">
+
+                    <div
+                        id="assistantMessages"
+                        class="chat-messages"
+                    >
+
+                        <div class="chat-message ai">
+
+                            <div class="message-label">
+                                Business Builder AI
+                            </div>
+
+                            <p>
+                                Tell me what you're working on and
+                                I'll help you decide what to do next.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <form
+                        id="assistantForm"
+                        class="chat-composer"
+                    >
+
+                        <textarea
+                            id="assistantInput"
+                            rows="2"
+                            placeholder="Ask your AI co-founder..."
+                        ></textarea>
+
+
+                        <button
+                            id="assistantButton"
+                            class="button primary"
+                            type="submit"
+                        >
+                            Send
+
+                            <i data-lucide="arrow-up"></i>
+                        </button>
+
+                    </form>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             PROFILE
+        ================================================= -->
+
+        <section
+            id="page-profile"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    YOUR INFORMATION
+                </p>
+
+                <h2>
+                    Profile
+                </h2>
+
+                <p>
+                    Keep your information updated so Business Builder
+                    can personalize recommendations.
+                </p>
+
+            </div>
+
+
+            <div id="profileContent"></div>
+
+        </section>
+
+
+        <!-- =================================================
+             SETTINGS
+        ================================================= -->
+
+        <section
+            id="page-settings"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    APP SETTINGS
+                </p>
+
+                <h2>
+                    Settings
+                </h2>
+
+                <p>
+                    Customize how Business Builder looks and behaves.
+                </p>
+
+            </div>
+
+
+            <div class="settings-list panel">
+
+
+                <div class="setting-row">
+
+                    <div>
+
+                        <strong>
+                            Appearance
+                        </strong>
+
+                        <p class="muted">
+                            Choose light, dark or system appearance.
+                        </p>
+
+                    </div>
+
+
+                    <select
+                        id="themeSelect"
+                        class="theme-select"
+                    >
+
+                        <option value="system">
+                            System
+                        </option>
+
+                        <option value="light">
+                            Light
+                        </option>
+
+                        <option value="dark">
+                            Dark
+                        </option>
+
+                    </select>
+
                 </div>
 
 
-                <div class="empty-state">
+                <div class="setting-row">
 
-                    <div>👤</div>
+                    <div>
 
-                    <h3>Profile setup</h3>
+                        <strong>
+                            Reduced motion
+                        </strong>
 
-                    <p>
-                        Account and profile features will be
-                        added next.
-                    </p>
+                        <p class="muted">
+                            Reduce animations throughout the interface.
+                        </p>
 
-                </div>
-
-            </section>
-
-
-            <!-- SETTINGS -->
-            <section id="page-settings" class="page">
-
-                <div class="page-header">
-
-                    <p class="eyebrow">APP SETTINGS</p>
-
-                    <h2>Settings</h2>
-
-                </div>
+                    </div>
 
 
-                <div class="empty-state">
+                    <label class="switch">
 
-                    <div>⚙️</div>
+                        <input
+                            id="reduceMotion"
+                            type="checkbox"
+                        >
 
-                    <h3>Settings</h3>
+                        <span></span>
 
-                    <p>
-                        More settings will be added as the
-                        platform grows.
-                    </p>
+                    </label>
 
                 </div>
 
-            </section>
 
-        </main>
+            </div>
 
-    </div>
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- =========================================================
+     TOASTS
+========================================================= -->
+
+<div
+    id="toastHost"
+    class="toast-host"
+></div>
+
+
+<!-- =========================================================
+     SUPABASE + RAZORPAY
+========================================================= -->
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
 <script src="script.js"></script>
 
 
-<script src="business-builder-features.js"></script>
+<script>
+
+    if (
+        typeof lucide !== "undefined"
+    ) {
+        lucide.createIcons();
+    }
+
+</script>
 
 </body>
 </html>
