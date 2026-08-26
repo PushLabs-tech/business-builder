@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <meta
+        name="description"
+        content="Business Builder — discover, build and grow your next business."
+    >
+
+    <title>Business Builder</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link
+        rel="preconnect"
+        href="https://fonts.gstatic.com"
+        crossorigin
+    >
+    <link
+        href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap"
+        rel="stylesheet"
+    >
+
+    <link rel="stylesheet" href="style.css">
+
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+
+
+<body>
+
+<!-- =========================================================
+     AUTH
+========================================================= -->
+
+<div
+    id="authModal"
+    class="modal hidden"
+>
+    <div
+        class="modal-backdrop"
+        data-action="close-auth"
+    ></div>
+
+    <div class="auth-card">
+
+        <button
+            class="modal-close"
+            type="button"
+            data-action="close-auth"
+            aria-label="Close"
+        >
+            <i data-lucide="x"></i>
+        </button>
+
+
+        <div class="auth-icon">
+            <i data-lucide="sparkles"></i>
+        </div>
+
+
+        <p class="eyebrow">
+            BUSINESS BUILDER
+        </p>
+
+        <h2 id="authTitle">
+            Welcome back
+        </h2>
+
+        <p
+            id="authSubtitle"
+            class="muted"
+        >
+            Log in to continue building your business.
+        </p>
+
+
+        <form id="authForm">
+
+            <div
+                id="signupNameWrap"
+                class="field hidden"
+            >
+                <label for="signupName">
+                    Your name
+                </label>
+
+                <input
+                    id="signupName"
+                    type="text"
+                    autocomplete="name"
+                    placeholder="Your name"
+                >
+            </div>
+
+
+            <div class="field">
+
+                <label for="authEmail">
+                    Email
+                </label>
+
+                <input
+                    id="authEmail"
+                    type="email"
+                    autocomplete="email"
+                    placeholder="you@example.com"
+                    required
+                >
+
+            </div>
+
+
+            <div class="field">
+
+                <label for="authPassword">
+                    Password
+                </label>
+
+                <input
+                    id="authPassword"
+                    type="password"
+                    autocomplete="current-password"
+                    placeholder="Your password"
+                    minlength="6"
+                    required
+                >
+
+            </div>
+
+
+            <button
+                id="authSubmit"
+                class="button primary full"
+                type="submit"
+            >
+                Log In
+            </button>
+
+        </form>
+
+
+        <p
+            id="authMessage"
+            class="form-message"
+        ></p>
+
+
+        <button
+            id="authSwitch"
+            class="text-button"
+            type="button"
+            data-action="switch-auth"
+        >
+            Don't have an account? Sign up
+        </button>
+
+    </div>
+</div>
+
+
+<!-- =========================================================
+     PROFILE MENU
+========================================================= -->
+
+<div
+    id="profileMenu"
+    class="profile-menu hidden"
+>
+
+    <button
+        type="button"
+        data-action="open-profile"
+    >
+        <i data-lucide="user-round"></i>
+        <span>Profile</span>
+    </button>
+
+
+    <button
+        type="button"
+        data-action="logout"
+    >
+        <i data-lucide="log-out"></i>
+        <span>Log out</span>
+    </button>
+
+</div>
+
+
+<!-- =========================================================
+     TOP BAR
+========================================================= -->
+
+<header class="topbar">
+
+    <div class="brand">
+
+        <div class="brand-mark">
+            <i data-lucide="sparkles"></i>
+        </div>
+
+
+        <div class="brand-copy">
+
+            <strong>
+                Business Builder
+            </strong>
+
+            <span>
+                AI business co-pilot
+            </span>
+
+        </div>
+
+    </div>
+
+
+    <div class="topbar-actions">
+
+        <button
+            id="creditPill"
+            class="credit-pill"
+            type="button"
+            data-action="open-plans"
+        >
+
+            <i data-lucide="zap"></i>
+
+            <strong id="creditAmount">
+                —
+            </strong>
+
+            <small>
+                credits
+            </small>
+
+        </button>
+
+
+        <button
+            id="accountButton"
+            class="account-button"
+            type="button"
+            data-action="account"
+        >
+
+            <i data-lucide="user-round"></i>
+
+            <span id="accountLabel">
+                Log in
+            </span>
+
+        </button>
+
+    </div>
+
+</header>
+
+
+<!-- =========================================================
+     APP
+========================================================= -->
+
+<div class="app">
+
+
+    <!-- =====================================================
+         SIDEBAR
+    ===================================================== -->
+<aside class="sidebar">
+
+    <nav class="nav-main">
+
+        <button
+            class="nav-item active"
+            data-page="home"
+            type="button"
+        >
+            <i data-lucide="house"></i>
+            <span>Home</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="discover"
+            type="button"
+        >
+            <i data-lucide="compass"></i>
+            <span>Discover</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="businesses"
+            type="button"
+        >
+            <i data-lucide="briefcase-business"></i>
+            <span>My Businesses</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="assistant"
+            type="button"
+        >
+            <i data-lucide="message-square"></i>
+            <span>AI    Co-Founder</span>
+        </button>
+
+    </nav>
+
+
+    <div class="sidebar-spacer"></div>
+
+
+    <nav class="nav-bottom">
+
+        <button
+            class="nav-item"
+            data-page="profile"
+            type="button"
+        >
+            <i data-lucide="user-round"></i>
+            <span>Profile</span>
+        </button>
+
+
+        <button
+            class="nav-item"
+            data-page="settings"
+            type="button"
+        >
+            <i data-lucide="settings"></i>
+            <span>Settings</span>
+        </button>
+
+    </nav>
+
+</aside>
+    
+    <!-- =====================================================
+         MAIN
+    ===================================================== -->
+
+    <main class="main">
+
+
+        <!-- =================================================
+             HOME
+        ================================================= -->
+
+       <section id="page-home" class="page active-page">
+
+    <div class="hero">
+
+        <div class="hero-copy">
+
+            <p class="eyebrow">
+                YOUR AI BUSINESS CO-PILOT
+            </p>
+
+            <h1>
+                Build your next
+                <span>business.</span>
+            </h1>
+
+            <p class="hero-text">
+                Discover realistic business opportunities based on
+                your skills, budget, interests, time and goals —
+                then turn the right idea into a real workspace.
+            </p>
+
+            <div class="hero-actions">
+
+                <button
+                    class="button primary"
+                    type="button"
+                    data-action="start-building"
+                >
+                    Start Building
+                    <i data-lucide="arrow-right"></i>
+                </button>
+
+                <button
+                    class="button secondary"
+                    type="button"
+                    data-action="home-login"
+                >
+                    Log In
+                </button>
+
+            </div>
+
+        </div>
+
+    </div>
+
+
+    <div class="feature-grid">
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="compass"></i>
+            </div>
+
+            <h3>
+                Discover
+            </h3>
+
+            <p>
+                Find opportunities matched to your actual
+                situation instead of generic ideas.
+            </p>
+
+        </article>
+
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="route"></i>
+            </div>
+
+            <h3>
+                Build
+            </h3>
+
+            <p>
+                Turn an opportunity into a practical roadmap
+                with useful tasks and milestones.
+            </p>
+
+        </article>
+
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="rocket"></i>
+            </div>
+
+            <h3>
+                Launch
+            </h3>
+
+            <p>
+                Work through validation, product development,
+                marketing and customer acquisition.
+            </p>
+
+        </article>
+
+
+        <article class="feature-card">
+
+            <div class="feature-icon">
+                <i data-lucide="trending-up"></i>
+            </div>
+
+            <h3>
+                Grow
+            </h3>
+
+            <p>
+                Get AI guidance based on what is actually
+                happening inside your workspace.
+            </p>
+
+        </article>
+
+    </div>
+
+</section>
+
+
+        <!-- =================================================
+             DISCOVER
+        ================================================= -->
+
+        <section
+            id="page-discover"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    OPPORTUNITY ENGINE
+                </p>
+
+                <h2>
+                    Tell us about yourself.
+                </h2>
+
+                <p>
+                    Give Business Builder enough context to find
+                    opportunities that actually make sense for you.
+                </p>
+
+            </div>
+
+
+            <form
+                id="discoverForm"
+                class="panel"
+            >
+
+                <div class="form-progress">
+
+                    <div>
+
+                        <span>
+                            Profile completeness
+                        </span>
+
+                        <strong id="formProgressText">
+                            0%
+                        </strong>
+
+                    </div>
+
+
+                    <div class="progress-track">
+
+                        <span
+                            id="formProgressBar"
+                        ></span>
+
+                    </div>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <div class="field">
+
+                        <label for="budget">
+                            Starting budget
+                        </label>
+
+                        <select id="budget">
+
+                            <option value="0">
+                                ₹0
+                            </option>
+
+                            <option value="5000">
+                                ₹1,000 – ₹5,000
+                            </option>
+
+                            <option value="25000">
+                                ₹5,000 – ₹25,000
+                            </option>
+
+                            <option value="50000">
+                                ₹25,000+
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="field">
+
+                        <label for="time">
+                            Available time per day
+                        </label>
+
+                        <select id="time">
+
+                            <option value="1">
+                                Less than 1 hour
+                            </option>
+
+                            <option value="2">
+                                1–2 hours
+                            </option>
+
+                            <option value="4">
+                                2–4 hours
+                            </option>
+
+                            <option value="6">
+                                5+ hours
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="skills">
+                        What are you good at?
+                    </label>
+
+                    <input
+                        id="skills"
+                        type="text"
+                        placeholder="coding, editing, gaming, writing..."
+                    >
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="interests">
+                        What are you interested in?
+                    </label>
+
+                    <input
+                        id="interests"
+                        type="text"
+                        placeholder="AI, fashion, football, technology..."
+                    >
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="vision">
+                        What do you want to build or achieve?
+                    </label>
+
+                    <textarea
+                        id="vision"
+                        rows="5"
+                        placeholder="Example: I want to build an AI website for students."
+                    ></textarea>
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="additionalInfo">
+                        Anything else we should know?
+                    </label>
+
+                    <textarea
+                        id="additionalInfo"
+                        rows="4"
+                        placeholder="Your limitations, preferences, existing ideas, goals..."
+                    ></textarea>
+
+                </div>
+
+
+                <div class="form-grid">
+
+
+                    <div class="field">
+
+                        <label for="businessType">
+                            Business type
+                        </label>
+
+                        <select id="businessType">
+
+                            <option value="online">
+                                Online
+                            </option>
+
+                            <option value="local">
+                                Local
+                            </option>
+
+                            <option value="either">
+                                Either
+                            </option>
+
+                        </select>
+
+                    </div>
+
+
+                    <div class="field">
+
+                        <label for="experience">
+                            Experience
+                        </label>
+
+                        <select id="experience">
+
+                            <option value="beginner">
+                                Complete beginner
+                            </option>
+
+                            <option value="some">
+                                Some experience
+                            </option>
+
+                            <option value="experienced">
+                                Experienced
+                            </option>
+
+                        </select>
+
+                    </div>
+
+                </div>
+
+
+                <div class="field">
+
+                    <label for="goal">
+                        Main goal
+                    </label>
+
+                    <select id="goal">
+
+                        <option value="side">
+                            Side income
+                        </option>
+
+                        <option value="fulltime">
+                            Full-time business
+                        </option>
+
+                        <option value="startup">
+                            Build a startup
+                        </option>
+
+                        <option value="explore">
+                            Explore possibilities
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <button
+                    id="analyzeButton"
+                    class="button primary full"
+                    type="submit"
+                >
+                    Analyze My Opportunities
+
+                    <i data-lucide="arrow-right"></i>
+                </button>
+
+            </form>
+
+
+            <div
+                id="discoverResults"
+                class="results-section hidden"
+            >
+
+                <div class="section-heading">
+
+                    <div>
+
+                        <p class="eyebrow">
+                            YOUR RESULTS
+                        </p>
+
+                        <h2>
+                            Opportunities for you
+                        </h2>
+
+                        <p
+                            id="resultsSubtext"
+                            class="muted"
+                        >
+                            Personalized recommendations based on your profile.
+                        </p>
+
+                    </div>
+
+
+                    <div
+                        id="resultCount"
+                        class="result-count"
+                    >
+                        0 ideas
+                    </div>
+
+                </div>
+
+
+                <div
+                    id="businessCards"
+                    class="opportunity-grid"
+                ></div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             BUSINESSES
+        ================================================= -->
+
+        <section
+            id="page-businesses"
+            class="page"
+        >
+
+            <div id="businessesContent"></div>
+
+        </section>
+
+
+        <!-- =================================================
+             ASSISTANT
+        ================================================= -->
+
+        <section
+            id="page-assistant"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    AI CO-FOUNDER
+                </p>
+
+                <h2>
+                    Business AI
+                </h2>
+
+                <p>
+                    Ask questions about strategy, marketing,
+                    product, customers, coding or your current business.
+                </p>
+
+            </div>
+
+
+            <div class="assistant-layout">
+
+
+                <aside class="assistant-sidebar panel">
+
+                    <div class="assistant-avatar">
+                        <i data-lucide="sparkles"></i>
+                    </div>
+
+
+                    <h3>
+                        Your AI Co-Founder
+                    </h3>
+
+
+                    <p class="muted">
+                        Your answers are personalized using your profile
+                        and current business workspace.
+                    </p>
+
+
+                    <div class="assistant-tips">
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="What should I focus on next?"
+                        >
+                            <i data-lucide="arrow-right"></i>
+                            What should I do next?
+                        </button>
+
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="How can I validate this business idea?"
+                        >
+                            <i data-lucide="search"></i>
+                            How do I validate it?
+                        </button>
+
+
+                        <button
+                            type="button"
+                            data-action="assistant-question"
+                            data-question="How can I get my first customers?"
+                        >
+                            <i data-lucide="users"></i>
+                            How do I get customers?
+                        </button>
+
+                    </div>
+
+                </aside>
+
+
+                <div class="assistant-chat panel">
+
+                    <div
+                        id="assistantMessages"
+                        class="chat-messages"
+                    >
+
+                        <div class="chat-message ai">
+
+                            <div class="message-label">
+                                Business Builder AI
+                            </div>
+
+                            <p>
+                                Tell me what you're working on and
+                                I'll help you decide what to do next.
+                            </p>
+
+                        </div>
+
+                    </div>
+
+
+                    <form
+                        id="assistantForm"
+                        class="chat-composer"
+                    >
+
+                        <textarea
+                            id="assistantInput"
+                            rows="2"
+                            placeholder="Ask your AI co-founder..."
+                        ></textarea>
+
+
+                        <button
+                            id="assistantButton"
+                            class="button primary"
+                            type="submit"
+                        >
+                            Send
+
+                            <i data-lucide="arrow-up"></i>
+                        </button>
+
+                    </form>
+
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- =================================================
+             PROFILE
+        ================================================= -->
+
+        <section
+            id="page-profile"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    YOUR INFORMATION
+                </p>
+
+                <h2>
+                    Profile
+                </h2>
+
+                <p>
+                    Keep your information updated so Business Builder
+                    can personalize recommendations.
+                </p>
+
+            </div>
+
+
+            <div id="profileContent"></div>
+
+        </section>
+
+
+        <!-- =================================================
+             SETTINGS
+        ================================================= -->
+
+        <section
+            id="page-settings"
+            class="page"
+        >
+
+            <div class="page-header">
+
+                <p class="eyebrow">
+                    APP SETTINGS
+                </p>
+
+                <h2>
+                    Settings
+                </h2>
+
+                <p>
+                    Customize how Business Builder looks and behaves.
+                </p>
+
+            </div>
+
+
+            <div class="settings-list panel">
+
+
+                <div class="setting-row">
+
+                    <div>
+
+                        <strong>
+                            Appearance
+                        </strong>
+
+                        <p class="muted">
+                            Choose light, dark or system appearance.
+                        </p>
+
+                    </div>
+
+
+                    <select
+                        id="themeSelect"
+                        class="theme-select"
+                    >
+
+                        <option value="system">
+                            System
+                        </option>
+
+                        <option value="light">
+                            Light
+                        </option>
+
+                        <option value="dark">
+                            Dark
+                        </option>
+
+                    </select>
+
+                </div>
+
+
+                <div class="setting-row">
+
+                    <div>
+
+                        <strong>
+                            Reduced motion
+                        </strong>
+
+                        <p class="muted">
+                            Reduce animations throughout the interface.
+                        </p>
+
+                    </div>
+
+
+                    <label class="switch">
+
+                        <input
+                            id="reduceMotion"
+                            type="checkbox"
+                        >
+
+                        <span></span>
+
+                    </label>
+
+                </div>
+
+
+            </div>
+
+        </section>
+
+    </main>
+
+</div>
+
+
+<!-- =========================================================
+     TOASTS
+========================================================= -->
+
+<div
+    id="toastHost"
+    class="toast-host"
+></div>
+
+
+<!-- =========================================================
+     SUPABASE + RAZORPAY
+========================================================= -->
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+
+<script src="script.js"></script>
+
+
+<script>
+
+    if (
+        typeof lucide !== "undefined"
+    ) {
+        lucide.createIcons();
+    }
+
+</script>
+
+</body>
+</html>
