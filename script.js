@@ -2,24 +2,41 @@
 
 /*
 ============================================================
-BUSINESS BUILDER — LEAN FRONTEND
+BUSINESS BUILDER — GREAT REVAMP
 ============================================================
 
-Single responsibilities:
+The core idea has changed:
 
-1. Supabase auth
-2. Profile data
-3. Discovery
-4. Opportunities
-5. Businesses
-6. Workspace/tasks
-7. AI assistant
-8. UI state
+Business Builder does not assume the user is making a
+traditional "business".
 
-Supabase is the source of truth for user data.
+The user describes what they want to build.
 
-localStorage is used ONLY for UI preference:
-- reduced motion
+Business Builder then:
+1. Understands the project
+2. Identifies the project type
+3. Extracts the vision
+4. Builds a custom blueprint
+5. Generates a project-specific workflow
+6. Creates tasks, tools, resources and milestones
+7. Stores project memory
+8. Determines the next best action
+9. Adapts the plan when new evidence arrives
+
+Existing systems are preserved:
+- Supabase authentication
+- User profiles
+- AI credits
+- Saved opportunities/projects
+- Businesses/projects
+- Checklists
+- Tasks
+- Milestones
+- Resources
+- Notes
+- AI Co-Founder
+- Workspace Problem Solver
+- Reduced motion
 ============================================================
 */
 
@@ -34,6 +51,11 @@ const SUPABASE_URL =
 const SUPABASE_PUBLISHABLE_KEY =
     "sb_publishable_tmucuDSmWK0bUWIi9BUggA_5ydIEClk";
 
+
+    const AI_WORKER_URL =
+    "https://business-builder-ai-worker-production.up.railway.app";
+
+
 const supabaseClient =
     window.supabase.createClient(
         SUPABASE_URL,
@@ -42,203 +64,457 @@ const supabaseClient =
 
 
 /* =========================================================
-   STATE
+   APPLICATION STATE
 ========================================================= */
 
 const state = {
+
+    /*
+    Authentication
+    */
     session: null,
     user: null,
-    profile: null,
-    credits: null,
 
+    /*
+    Profile
+    */
+    profile: null,
+
+    /*
+    Credits
+    */
+    credits: 0,
+
+    /*
+    AI results
+    */
     opportunities: [],
+    projectAnalysis: null,
+
+    /*
+    Saved projects
+    */
     savedOpportunities: [],
+
+    /*
+    User projects
+    */
     businesses: [],
 
+    /*
+    Current workspace
+    */
     currentBusinessId: null,
+
+    /*
+    UI state
+    */
     authMode: "login",
 
+    /*
+    Prevent duplicate requests
+    */
     analysisBusy: false,
     assistantBusy: false,
-    problemBusy: false
+    problemBusy: false,
+    adaptationBusy: false
 };
 
 
 /* =========================================================
-   HELPERS
+   DOM HELPERS
 ========================================================= */
 
-const $ = (selector, root = document) =>
-    root.querySelector(selector);
+/**
+ * Query one element.
+ */
+function $(selector, root = document) {
 
-const $$ = (selector, root = document) =>
-    [...root.querySelectorAll(selector)];
-
-function escapeHTML(value) {
-    return String(value ?? "").replace(/[&<>"']/g, char => ({
-        "&": "&amp;",
-        "<": "&lt;",
-        ">": "&gt;",
-        '"': "&quot;",
-        "'": "&#039;"
-    }[char]));
+    return root.querySelector(selector);
 }
 
-function escapeAttribute(value) {
-    return escapeHTML(value).replace(/`/g, "&#096;");
+
+/**
+ * Query multiple elements.
+ */
+function $$(selector, root = document) {
+
+    return [
+        ...root.querySelectorAll(selector)
+    ];
 }
 
-function text(value, fallback = "") {
-    const result = String(value ?? "").trim();
+
+/* =========================================================
+   BASIC DATA HELPERS
+========================================================= */
+
+function asArray(value) {
+
+    return Array.isArray(value)
+        ? value
+        : [];
+}
+
+
+function asText(
+    value,
+    fallback = ""
+) {
+
+    const result =
+        String(
+            value ?? ""
+        ).trim();
+
     return result || fallback;
 }
 
-function number(value, fallback = 0) {
-    const result = Number(value);
-    return Number.isFinite(result) ? result : fallback;
+
+function asNumber(
+    value,
+    fallback = 0
+) {
+
+    const result =
+        Number(value);
+
+    return Number.isFinite(result)
+        ? result
+        : fallback;
 }
 
-function array(value) {
-    return Array.isArray(value) ? value : [];
-}
 
-function splitList(value) {
-    return String(value ?? "")
+function splitCommaList(
+    value,
+    limit = 15
+) {
+
+    return String(
+        value ?? ""
+    )
         .split(",")
-        .map(item => item.trim())
+        .map(
+            item =>
+                item.trim()
+        )
         .filter(Boolean)
-        .slice(0, 12);
+        .slice(
+            0,
+            limit
+        );
 }
 
-function notify(message, type = "info") {
 
-    const host = $("#toastHost");
+/**
+ * Escapes text before inserting it into HTML.
+ */
+function escapeHTML(value) {
 
-    if (!host) return;
+    return String(
+        value ?? ""
+    ).replace(
+        /[&<>"']/g,
+        character => {
 
-    const toast = document.createElement("div");
+            const entities = {
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;"
+            };
 
-    toast.className = `toast ${type}`;
-    toast.textContent = message;
-
-    host.appendChild(toast);
-
-    setTimeout(() => {
-        toast.remove();
-    }, 3200);
+            return entities[character];
+        }
+    );
 }
 
-function setButtonLoading(button, loading, label) {
 
-    if (!button) return;
+/**
+ * Escapes values used inside HTML attributes.
+ */
+function escapeAttribute(value) {
 
-    button.disabled = loading;
+    return escapeHTML(
+        value
+    ).replace(
+        /`/g,
+        "&#096;"
+    );
+}
+
+
+/**
+ * Generate a UUID.
+ */
+function createId() {
+
+    if (
+        typeof crypto !== "undefined" &&
+        typeof crypto.randomUUID === "function"
+    ) {
+
+        return crypto.randomUUID();
+    }
+
+    return (
+        Date.now().toString(36) +
+        "-" +
+        Math.random()
+            .toString(36)
+            .slice(2)
+    );
+}
+
+
+/**
+ * Convert internal project type names into
+ * readable labels.
+ *
+ * Example:
+ *
+ * software_startup
+ * →
+ * software startup
+ */
+function formatProjectType(
+    value
+) {
+
+    return asText(
+        value,
+        "project"
+    )
+        .replaceAll(
+            "_",
+            " "
+        );
+}
+
+
+/* =========================================================
+   UI HELPERS
+========================================================= */
+
+/**
+ * Show a toast notification.
+ */
+function notify(
+    message,
+    type = "info"
+) {
+
+    const host =
+        $("#toastHost");
+
+    if (!host)
+        return;
+
+
+    const toast =
+        document.createElement(
+            "div"
+        );
+
+    toast.className =
+        `toast ${type}`;
+
+    toast.textContent =
+        message;
+
+    host.appendChild(
+        toast
+    );
+
+
+    window.setTimeout(
+        () => {
+
+            toast.remove();
+
+        },
+        3200
+    );
+}
+
+
+/**
+ * Put a button into a loading state.
+ */
+function setButtonLoading(
+    button,
+    loading,
+    loadingText
+) {
+
+    if (!button)
+        return;
+
 
     if (loading) {
-        button.dataset.originalText =
-            button.textContent;
 
-        button.innerHTML =
-            `<span class="spinner"></span> ${label}`;
+        if (
+            !button.dataset.originalText
+        ) {
+
+            button.dataset.originalText =
+                button.textContent;
+        }
+
+
+        button.disabled =
+            true;
+
+
+        button.innerHTML = `
+            <span class="spinner"></span>
+            ${escapeHTML(
+                loadingText
+            )}
+        `;
 
     } else {
+
+        button.disabled =
+            false;
+
         button.textContent =
-            button.dataset.originalText || label;
+            button.dataset.originalText ||
+            loadingText;
     }
 }
 
-function formatMoney(value) {
 
-    return new Intl.NumberFormat(
-        "en-IN",
-        {
-            style: "currency",
-            currency: "INR",
-            maximumFractionDigits: 0
-        }
-    ).format(number(value));
-}
+/**
+ * Refresh Lucide icons after dynamic HTML
+ * has been inserted.
+ */
+function refreshIcons() {
 
-function uid() {
-    return crypto.randomUUID();
+    if (
+        typeof lucide !==
+        "undefined"
+    ) {
+
+        lucide.createIcons();
+    }
 }
 
 
 /* =========================================================
-   AUTH
+   AUTHENTICATION
 ========================================================= */
 
-/* =========================================================
-   AUTH
-========================================================= */
+function openAuth(
+    mode = "login"
+) {
 
-function openAuth(mode = "login") {
-    state.authMode = mode;
+    state.authMode =
+        mode;
 
-    const modal = $("#authModal");
-    if (!modal) return;
+    const modal =
+        $("#authModal");
 
-    modal.classList.remove("hidden");
+    if (!modal)
+        return;
+
+
+    modal.classList.remove(
+        "hidden"
+    );
+
     updateAuthUI();
 
-    $("#authMessage").textContent = "";
 
-    setTimeout(() => {
-        $("#authEmail")?.focus();
-    }, 50);
+    $("#authMessage")
+        .textContent =
+        "";
+
+
+    window.setTimeout(
+        () => {
+
+            $("#authEmail")
+                ?.focus();
+
+        },
+        50
+    );
 }
 
 
 function closeAuth() {
-    const modal = $("#authModal");
 
-    if (modal) {
-        modal.classList.add("hidden");
-    }
+    $("#authModal")
+        ?.classList
+        .add("hidden");
 
-    const form = $("#authForm");
 
-    if (form) {
-        form.reset();
-    }
+    $("#authForm")
+        ?.reset();
 
-    const message = $("#authMessage");
 
-    if (message) {
-        message.textContent = "";
-    }
+    $("#authMessage")
+        && (
+            $("#authMessage")
+                .textContent = ""
+        );
 }
 
 
 function updateAuthUI() {
-    const isSignup =
-        state.authMode === "signup";
 
-    const title = $("#authTitle");
-    const subtitle = $("#authSubtitle");
-    const button = $("#authSubmit");
-    const switchButton = $("#authSwitch");
-    const nameWrap = $("#signupNameWrap");
+    const signup =
+        state.authMode ===
+        "signup";
 
-    if (!title || !subtitle || !button || !switchButton || !nameWrap) {
+
+    const title =
+        $("#authTitle");
+
+    const subtitle =
+        $("#authSubtitle");
+
+    const submit =
+        $("#authSubmit");
+
+    const switchButton =
+        $("#authSwitch");
+
+    const nameWrap =
+        $("#signupNameWrap");
+
+
+    if (
+        !title ||
+        !subtitle ||
+        !submit ||
+        !switchButton ||
+        !nameWrap
+    ) {
+
         return;
     }
 
-    if (isSignup) {
+
+    if (signup) {
 
         title.textContent =
             "Create your account";
 
         subtitle.textContent =
-            "Start building your future business.";
+            "Turn an idea into a real project.";
 
-        button.textContent =
+        submit.textContent =
             "Create Account";
 
         switchButton.textContent =
             "Already have an account? Log in";
 
-        nameWrap.classList.remove("hidden");
+        nameWrap.classList.remove(
+            "hidden"
+        );
 
     } else {
 
@@ -246,41 +522,65 @@ function updateAuthUI() {
             "Welcome back";
 
         subtitle.textContent =
-            "Log in to continue building your business.";
+            "Continue building your project.";
 
-        button.textContent =
+        submit.textContent =
             "Log In";
 
         switchButton.textContent =
             "Don't have an account? Sign up";
 
-        nameWrap.classList.add("hidden");
+        nameWrap.classList.add(
+            "hidden"
+        );
     }
 }
 
 
-async function handleAuth(event) {
+/**
+ * Handle both login and signup.
+ */
+async function handleAuth(
+    event
+) {
 
     event.preventDefault();
 
+
     const email =
-        $("#authEmail")?.value.trim();
+        asText(
+            $("#authEmail")
+                ?.value
+        );
+
 
     const password =
-        $("#authPassword")?.value || "";
+        $("#authPassword")
+            ?.value || "";
+
 
     const name =
-        $("#signupName")?.value.trim() || "";
+        asText(
+            $("#signupName")
+                ?.value
+        );
+
 
     const message =
         $("#authMessage");
 
+
     const button =
         $("#authSubmit");
 
-    if (!email || !password) {
+
+    if (
+        !email ||
+        !password
+    ) {
 
         if (message) {
+
             message.textContent =
                 "Please enter your email and password.";
         }
@@ -288,154 +588,176 @@ async function handleAuth(event) {
         return;
     }
 
-    button.disabled = true;
+
+    button.disabled =
+        true;
+
 
     message.textContent =
         state.authMode === "signup"
             ? "Creating your account..."
             : "Logging in...";
 
+
     try {
 
-        if (state.authMode === "signup") {
+        let result;
 
-            const {
-                data,
-                error
-            } =
-                await supabaseClient.auth.signUp({
-                    email,
-                    password,
 
-                    options: {
-                        data: {
-                            full_name:
-                                name ||
-                                "Business Builder User"
+        if (
+            state.authMode ===
+            "signup"
+        ) {
+
+            result =
+                await supabaseClient
+                    .auth
+                    .signUp({
+
+                        email,
+
+                        password,
+
+                        options: {
+                            data: {
+                                full_name:
+                                    name ||
+                                    "Business Builder User"
+                            }
                         }
-                    }
-                });
 
-            if (error) {
-                throw error;
-            }
+                    });
 
-            if (!data.session) {
+        } else {
 
-                message.textContent =
-                    "Account created. Check your email to verify your account.";
+            result =
+                await supabaseClient
+                    .auth
+                    .signInWithPassword({
 
-                return;
-            }
+                        email,
+
+                        password
+
+                    });
+        }
+
+
+        if (
+            result.error
+        ) {
+
+            throw result.error;
+        }
+
+
+        /*
+         * Supabase may require email verification.
+         */
+        if (
+            !result.data?.session
+        ) {
 
             message.textContent =
-                "Account created successfully.";
-
-            closeAuth();
+                "Account created. Check your email to verify your account.";
 
             return;
         }
 
 
-        /* ==============================
-           LOGIN
-        ============================== */
-
-        const {
-            data,
-            error
-        } =
-            await supabaseClient.auth.signInWithPassword({
-                email: email,
-                password: password
-            });
-
-        if (error) {
-            throw error;
-        }
-
-        if (!data?.session) {
-
-            throw new Error(
-                "Login succeeded but no session was returned."
-            );
-        }
-
         state.session =
-            data.session;
+            result.data.session;
+
 
         state.user =
-            data.session.user;
+            result.data.session.user;
+
 
         await loadUserData();
 
-        updateAuthUIState();
 
         closeAuth();
 
+        updateAuthUIState();
+
+
         notify(
-            "Welcome back.",
+            state.authMode ===
+                "signup"
+                ? "Account created successfully."
+                : "Welcome back.",
             "success"
         );
 
-        showPage("discover");
+
+        showPage(
+            "discover"
+        );
+
 
     } catch (error) {
 
         console.error(
-            "AUTH ERROR:",
+            "Authentication error:",
             error
         );
 
+
         let errorMessage =
             error?.message ||
-            "Login failed.";
+            "Authentication failed.";
+
 
         if (
-            /invalid login credentials/i.test(
-                errorMessage
-            )
+            /invalid login credentials/i
+                .test(
+                    errorMessage
+                )
         ) {
+
             errorMessage =
                 "Incorrect email or password.";
         }
 
-        if (
-            /email not confirmed/i.test(
-                errorMessage
-            )
-        ) {
-            errorMessage =
-                "Your email has not been verified yet.";
-        }
 
         if (
-            /user not found/i.test(
-                errorMessage
-            )
+            /email not confirmed/i
+                .test(
+                    errorMessage
+                )
         ) {
+
             errorMessage =
-                "No account exists with that email.";
+                "Please verify your email before logging in.";
         }
+
 
         message.textContent =
             errorMessage;
 
+
     } finally {
 
-        button.disabled = false;
+        button.disabled =
+            false;
 
         updateAuthUI();
     }
 }
 
 
+/**
+ * Log out the current user.
+ */
 async function logout() {
 
     const {
         error
     } =
-        await supabaseClient.auth.signOut();
+        await supabaseClient
+            .auth
+            .signOut();
+
 
     if (error) {
 
@@ -452,19 +774,41 @@ async function logout() {
         return;
     }
 
-    state.session = null;
-    state.user = null;
-    state.profile = null;
-    state.credits = null;
 
-    state.businesses = [];
-    state.opportunities = [];
-    state.savedOpportunities = [];
-    state.currentBusinessId = null;
+    state.session =
+        null;
+
+    state.user =
+        null;
+
+    state.profile =
+        null;
+
+    state.credits =
+        0;
+
+    state.businesses =
+        [];
+
+    state.opportunities =
+        [];
+
+    state.savedOpportunities =
+        [];
+
+    state.projectAnalysis =
+        null;
+
+    state.currentBusinessId =
+        null;
+
 
     updateAuthUIState();
 
-    showPage("home");
+    showPage(
+        "home"
+    );
+
 
     notify(
         "Logged out.",
@@ -473,38 +817,57 @@ async function logout() {
 }
 
 
-function friendlyError(error) {
+/* =========================================================
+   ERROR HANDLING
+========================================================= */
+
+function friendlyError(
+    error
+) {
 
     const message =
         error?.message ||
         "Something went wrong.";
 
-    if (
-        /invalid login credentials/i.test(
-            message
-        )
-    ) {
-        return "Incorrect email or password.";
-    }
 
     if (
-        /email not confirmed/i.test(
-            message
-        )
+        /insufficient credits/i
+            .test(message) ||
+        /out of ai credits/i
+            .test(message)
     ) {
-        return "Please verify your email before logging in.";
+
+        return (
+            "You don't have enough AI credits."
+        );
     }
 
+
     if (
-        /insufficient credits/i.test(
-            message
-        )
+        /invalid login credentials/i
+            .test(message)
     ) {
-        return "You don't have enough AI credits.";
+
+        return (
+            "Incorrect email or password."
+        );
     }
+
+
+    if (
+        /email not confirmed/i
+            .test(message)
+    ) {
+
+        return (
+            "Please verify your email before logging in."
+        );
+    }
+
 
     return message;
 }
+
 
 /* =========================================================
    APP INITIALIZATION
@@ -512,98 +875,164 @@ function friendlyError(error) {
 
 async function initialize() {
 
+    /*
+     * Load the existing Supabase session.
+     */
     const {
         data,
         error
     } =
-        await supabaseClient.auth.getSession();
+        await supabaseClient
+            .auth
+            .getSession();
+
 
     if (error) {
-        console.error(error);
+
+        console.error(
+            "Session loading error:",
+            error
+        );
     }
 
+
     state.session =
-        data?.session || null;
+        data?.session ||
+        null;
+
 
     state.user =
-        state.session?.user || null;
+        state.session?.user ||
+        null;
+
 
     updateAuthUIState();
 
-    supabaseClient.auth.onAuthStateChange(
-        async (_event, session) => {
 
-            state.session = session;
-            state.user = session?.user || null;
+    /*
+     * Listen for future authentication changes.
+     */
+    supabaseClient
+        .auth
+        .onAuthStateChange(
+            async (
+                _event,
+                session
+            ) => {
 
-            updateAuthUIState();
+                state.session =
+                    session;
 
-            if (session) {
-                await loadUserData();
+                state.user =
+                    session?.user ||
+                    null;
+
+
+                updateAuthUIState();
+
+
+                if (
+                    session
+                ) {
+
+                    await loadUserData();
+                }
             }
-        }
-    );
+        );
 
-    if (state.session) {
+
+    if (
+        state.user
+    ) {
+
         await loadUserData();
     }
 
+
     loadPreferences();
+
     updateDiscoverProgress();
+
+    refreshIcons();
 }
 
+
+/**
+ * Update top-bar/login state.
+ */
 function updateAuthUIState() {
 
     const loggedIn =
-        Boolean(state.user);
+        Boolean(
+            state.user
+        );
 
-    $("#accountLabel").textContent =
-        loggedIn
-            ? "Account"
-            : "Log in";
 
-    $("#accountButton")
-        .querySelector("span")
-        .textContent =
+    const accountLabel =
+        $("#accountLabel");
+
+
+    if (accountLabel) {
+
+        accountLabel.textContent =
             loggedIn
-                ? "👤"
-                : "🔐";
+                ? "Account"
+                : "Log in";
+    }
 
-    $("#creditPill")
-        .classList.toggle(
+
+    const creditPill =
+        $("#creditPill");
+
+
+    if (creditPill) {
+
+        creditPill.classList.toggle(
             "hidden",
             !loggedIn
         );
+    }
 
-    const homeButton =
+
+    const creditAmount =
+        $("#creditAmount");
+
+
+    if (creditAmount) {
+
+        creditAmount.textContent =
+            loggedIn
+                ? String(
+                    state.credits ??
+                    0
+                )
+                : "—";
+    }
+
+
+    const homeLoginButton =
         document.querySelector(
             '[data-action="home-login"]'
         );
 
-    if (homeButton) {
 
-        homeButton.textContent =
+    if (homeLoginButton) {
+
+        homeLoginButton.textContent =
             loggedIn
                 ? "Open Profile"
                 : "Log In";
     }
-
-    if (loggedIn) {
-
-        $("#creditAmount").textContent =
-            state.credits ?? "—";
-    } else {
-
-        $("#creditAmount").textContent =
-            "—";
-    }
 }
+
 
 /* =========================================================
    PAGE NAVIGATION
 ========================================================= */
 
-function showPage(page) {
+function showPage(
+    page
+) {
 
     const protectedPages = [
         "discover",
@@ -613,56 +1042,372 @@ function showPage(page) {
         "settings"
     ];
 
+
     if (
         protectedPages.includes(page) &&
         !state.user
     ) {
-        openAuth("login");
+
+        openAuth(
+            "login"
+        );
+
 
         notify(
             "Log in to access this section.",
             "warning"
         );
 
+
         return;
     }
 
-    $$(".page").forEach(section => {
-        section.classList.remove("active-page");
-    });
 
-    $$(".nav-item").forEach(item => {
-        item.classList.toggle(
-            "active",
-            item.dataset.page === page
+    $$(".page").forEach(
+        section => {
+
+            section.classList.remove(
+                "active-page"
+            );
+        }
+    );
+
+
+    $$(".nav-item").forEach(
+        item => {
+
+            item.classList.toggle(
+                "active",
+                item.dataset.page ===
+                page
+            );
+        }
+    );
+
+
+    const pageElement =
+        $(`#page-${page}`);
+
+
+    pageElement
+        ?.classList
+        .add(
+            "active-page"
         );
-    });
 
-    $(`#page-${page}`)
-        ?.classList.add("active-page");
 
-    if (page === "businesses") {
+    /*
+     * Render page-specific content.
+     */
+    if (
+        page ===
+        "businesses"
+    ) {
+
         renderBusinessesPage();
     }
 
-    if (page === "profile") {
+
+    if (
+        page ===
+        "profile"
+    ) {
+
         renderProfile();
     }
+
+
+    if (
+        page ===
+        "assistant"
+    ) {
+
+        renderAssistantIntro();
+    }
+
 
     window.scrollTo({
         top: 0,
         behavior: "smooth"
     });
+
+
+    refreshIcons();
 }
 
 
 /* =========================================================
-   PROFILE / DATABASE
+   PROFILE / DISCOVER DATA
+========================================================= */
+
+/**
+ * Get the current Discover form.
+ *
+ * The user's natural-language vision is the
+ * primary input for the new system.
+ *
+ * Everything else is contextual information.
+ */
+function getDiscoverProfile() {
+
+    return {
+
+        startingBudget:
+            asNumber(
+                $("#budget")
+                    ?.value
+            ),
+
+
+        availableTimePerDay:
+            asNumber(
+                $("#time")
+                    ?.value,
+                1
+            ),
+
+
+        skills:
+            splitCommaList(
+                $("#skills")
+                    ?.value
+            ),
+
+
+        interests:
+            splitCommaList(
+                $("#interests")
+                    ?.value
+            ),
+
+
+        vision:
+            asText(
+                $("#vision")
+                    ?.value
+            ),
+
+
+        additionalInfo:
+            asText(
+                $("#additionalInfo")
+                    ?.value
+            ),
+
+
+        preferredBusinessType:
+            asText(
+                $("#businessType")
+                    ?.value,
+                "either"
+            ),
+
+
+        experienceLevel:
+            asText(
+                $("#experience")
+                    ?.value,
+                "beginner"
+            ),
+
+
+        goal:
+            asText(
+                $("#goal")
+                    ?.value,
+                "explore"
+            )
+    };
+}
+
+
+/**
+ * Push saved profile data into Discover.
+ */
+function applyProfileToDiscoverForm() {
+
+    const profile =
+        state.profile;
+
+
+    if (!profile)
+        return;
+
+
+    if (
+        $("#budget")
+    ) {
+
+        $("#budget").value =
+            String(
+                profile.starting_budget ??
+                0
+            );
+    }
+
+
+    if (
+        $("#time")
+    ) {
+
+        $("#time").value =
+            String(
+                profile.available_time_per_day ??
+                1
+            );
+    }
+
+
+    if (
+        $("#skills")
+    ) {
+
+        $("#skills").value =
+            asArray(
+                profile.skills
+            ).join(", ");
+    }
+
+
+    if (
+        $("#interests")
+    ) {
+
+        $("#interests").value =
+            asArray(
+                profile.interests
+            ).join(", ");
+    }
+
+
+    if (
+        $("#businessType")
+    ) {
+
+        $("#businessType").value =
+            profile.preferred_business_type ||
+            "either";
+    }
+
+
+    if (
+        $("#experience")
+    ) {
+
+        $("#experience").value =
+            profile.experience_level ||
+            "beginner";
+    }
+
+
+    if (
+        $("#goal")
+    ) {
+
+        $("#goal").value =
+            profile.goal ||
+            "explore";
+    }
+
+
+    updateDiscoverProgress();
+}
+
+
+/**
+ * Save Discover information back into the
+ * user's Supabase profile.
+ */
+async function saveProfileFromDiscover() {
+
+    if (!state.user)
+        return;
+
+
+    const profile =
+        getDiscoverProfile();
+
+
+    const {
+        error
+    } =
+        await supabaseClient
+            .from("profiles")
+            .update({
+
+                starting_budget:
+                    profile.startingBudget,
+
+                available_time_per_day:
+                    profile.availableTimePerDay,
+
+                skills:
+                    profile.skills,
+
+                interests:
+                    profile.interests,
+
+                preferred_business_type:
+                    profile.preferredBusinessType,
+
+                experience_level:
+                    profile.experienceLevel,
+
+                goal:
+                    profile.goal,
+
+                updated_at:
+                    new Date()
+                        .toISOString()
+
+            })
+            .eq(
+                "id",
+                state.user.id
+            );
+
+
+    if (error)
+        throw error;
+
+
+    state.profile = {
+
+        ...(state.profile || {}),
+
+        starting_budget:
+            profile.startingBudget,
+
+        available_time_per_day:
+            profile.availableTimePerDay,
+
+        skills:
+            profile.skills,
+
+        interests:
+            profile.interests,
+
+        preferred_business_type:
+            profile.preferredBusinessType,
+
+        experience_level:
+            profile.experienceLevel,
+
+        goal:
+            profile.goal
+    };
+}
+
+
+/* =========================================================
+   LOAD USER DATA
 ========================================================= */
 
 async function loadUserData() {
 
-    if (!state.user) return;
+    if (!state.user)
+        return;
+
 
     try {
 
@@ -676,64 +1421,128 @@ async function loadUserData() {
                 supabaseClient
                     .from("profiles")
                     .select("*")
-                    .eq("id", state.user.id)
+                    .eq(
+                        "id",
+                        state.user.id
+                    )
                     .maybeSingle(),
+
 
                 supabaseClient
                     .from("businesses")
                     .select("*")
-                    .eq("user_id", state.user.id)
-                    .order("updated_at", {
-                        ascending: false
-                    }),
+                    .eq(
+                        "user_id",
+                        state.user.id
+                    )
+                    .order(
+                        "updated_at",
+                        {
+                            ascending:
+                                false
+                        }
+                    ),
+
 
                 supabaseClient
-                    .from("saved_opportunities")
+                    .from(
+                        "saved_opportunities"
+                    )
                     .select("*")
-                    .eq("user_id", state.user.id)
-                    .order("created_at", {
-                        ascending: false
-                    })
+                    .eq(
+                        "user_id",
+                        state.user.id
+                    )
+                    .order(
+                        "created_at",
+                        {
+                            ascending:
+                                false
+                        }
+                    )
 
             ]);
 
-        if (profileResult.error)
+
+        if (
+            profileResult.error
+        ) {
+
             throw profileResult.error;
+        }
 
-        if (businessesResult.error)
+
+        if (
+            businessesResult.error
+        ) {
+
             throw businessesResult.error;
+        }
 
-        if (savedResult.error)
+
+        if (
+            savedResult.error
+        ) {
+
             throw savedResult.error;
+        }
+
 
         state.profile =
-            profileResult.data || null;
+            profileResult.data ||
+            null;
+
+
+        state.credits =
+            asNumber(
+                state.profile?.credits
+            );
+
 
         state.businesses =
             await hydrateBusinesses(
-                businessesResult.data || []
+                businessesResult.data ||
+                []
             );
 
-        state.savedOpportunities =
-            savedResult.data || [];
 
-        state.credits =
-            state.profile?.credits ?? 0;
+        state.savedOpportunities =
+            savedResult.data ||
+            [];
+
 
         applyProfileToDiscoverForm();
+
         updateAuthUIState();
 
+
+        /*
+         * Keep the currently visible page
+         * up to date after refreshing data.
+         */
         if (
-            $(".active-page")?.id === "page-businesses"
+            $("#page-businesses")
+                ?.classList
+                .contains(
+                    "active-page"
+                )
         ) {
+
             renderBusinessesPage();
         }
 
+
         if (
-            $(".active-page")?.id === "page-profile"
+            $("#page-profile")
+                ?.classList
+                .contains(
+                    "active-page"
+                )
         ) {
+
             renderProfile();
         }
+
 
     } catch (error) {
 
@@ -742,6 +1551,7 @@ async function loadUserData() {
             error
         );
 
+
         notify(
             "Could not load your account data.",
             "error"
@@ -749,13 +1559,31 @@ async function loadUserData() {
     }
 }
 
-async function hydrateBusinesses(businesses) {
 
-    if (!businesses.length)
+/**
+ * Load each project's checklist together with
+ * the project itself.
+ */
+async function hydrateBusinesses(
+    businesses
+) {
+
+    if (
+        !businesses.length
+    ) {
+
         return [];
+    }
 
-    const ids =
-        businesses.map(b => b.id);
+
+    const businessIds =
+        businesses.map(
+            business =>
+                String(
+                    business.id
+                )
+        );
+
 
     const {
         data: checklists,
@@ -770,6 +1598,7 @@ async function hydrateBusinesses(businesses) {
                 description,
                 completed,
                 updated_at,
+
                 checklist_items (
                     id,
                     title,
@@ -788,718 +1617,149 @@ async function hydrateBusinesses(businesses) {
             `)
             .in(
                 "business_id",
-                ids.map(String)
+                businessIds
             )
             .order(
                 "position",
                 {
                     referencedTable:
                         "checklist_items",
-                    ascending: true
+                    ascending:
+                        true
                 }
             );
 
+
     if (error) {
+
         console.error(
-            "Checklist load error:",
+            "Checklist loading error:",
             error
         );
     }
 
-    return businesses.map(business => {
 
-        const checklist =
-            (checklists || []).find(
-                item =>
-                    String(item.business_id) ===
-                    String(business.id)
-            ) || null;
+    return businesses.map(
+        business => {
 
-        return {
-            ...business,
+            const checklist =
+                asArray(
+                    checklists
+                ).find(
+                    item =>
+                        String(
+                            item.business_id
+                        ) ===
+                        String(
+                            business.id
+                        )
+                ) || null;
 
-            checklist
-        };
-    });
-}
 
-async function saveProfileFromDiscover() {
+            return {
 
-    if (!state.user) return;
+                ...business,
 
-    const profileData = getDiscoverProfile();
+                checklist
 
-    const {
-        error
-    } =
-        await supabaseClient
-            .from("profiles")
-            .update({
-                starting_budget:
-                    profileData.startingBudget,
-
-                available_time_per_day:
-                    profileData.availableTimePerDay,
-
-                skills:
-                    profileData.skills,
-
-                interests:
-                    profileData.interests,
-
-                preferred_business_type:
-                    profileData.preferredBusinessType,
-
-                experience_level:
-                    profileData.experienceLevel,
-
-                goal:
-                    profileData.goal,
-
-                updated_at:
-                    new Date().toISOString()
-            })
-            .eq(
-                "id",
-                state.user.id
-            );
-
-    if (error)
-        throw error;
-
-    state.profile = {
-        ...(state.profile || {}),
-        ...profileData
-    };
-}
-
-function getDiscoverProfile() {
-
-    return {
-
-        startingBudget:
-            number(
-                $("#budget").value
-            ),
-
-        availableTimePerDay:
-            number(
-                $("#time").value,
-                1
-            ),
-
-        skills:
-            splitList(
-                $("#skills").value
-            ),
-
-        interests:
-            splitList(
-                $("#interests").value
-            ),
-
-        vision:
-            text(
-                $("#vision").value
-            ),
-
-        additionalInfo:
-            text(
-                $("#additionalInfo").value
-            ),
-
-        preferredBusinessType:
-            text(
-                $("#businessType").value,
-                "either"
-            ),
-
-        experienceLevel:
-            text(
-                $("#experience").value,
-                "beginner"
-            ),
-
-        goal:
-            text(
-                $("#goal").value,
-                "explore"
-            )
-    };
-}
-
-function applyProfileToDiscoverForm() {
-
-    const profile =
-        state.profile;
-
-    if (!profile) return;
-
-    $("#budget").value =
-        String(
-            profile.starting_budget ?? 0
-        );
-
-    $("#time").value =
-        String(
-            profile.available_time_per_day ?? 1
-        );
-
-    $("#skills").value =
-        array(profile.skills).join(", ");
-
-    $("#interests").value =
-        array(profile.interests).join(", ");
-
-    $("#businessType").value =
-        profile.preferred_business_type ||
-        "online";
-
-    $("#experience").value =
-        profile.experience_level ||
-        "beginner";
-
-    $("#goal").value =
-        profile.goal ||
-        "side";
-
-    updateDiscoverProgress();
-}
-
-/* =========================================================
-   CREDIT PLANS
-========================================================= */
-
-const CREDIT_PLANS = [
-    {
-        id: "free",
-        name: "Free",
-        price: 0,
-        credits: 12,
-
-        description:
-            "Start building with the essentials.",
-
-        features: [
-            "12 starting AI credits",
-            "Opportunity discovery",
-            "Basic AI assistant",
-            "1 business workspace"
-        ]
-    },
-
-    {
-        id: "pro",
-        name: "Pro",
-        price: 4.99,
-        credits: 150,
-        popular: true,
-
-        description:
-            "For builders using Business Builder as their everyday AI co-founder.",
-
-        features: [
-            "150 AI credits every month",
-            "Unlimited business workspaces",
-            "Unlimited saved opportunities",
-            "Full AI co-founder",
-            "Workspace problem solver",
-            "AI business roadmaps",
-            "Advanced task generation",
-            "Priority AI processing",
-            "No ads"
-        ]
-    },
-
-    {
-        id: "max",
-        name: "Max",
-        price: 8.99,
-        credits: 500,
-
-        description:
-            "For serious builders who want deeper strategy and higher AI usage.",
-
-        features: [
-            "500 AI credits every month",
-            "Everything in Pro",
-            "Advanced business strategy",
-            "Deeper launch planning",
-            "Higher AI usage limits",
-            "Priority processing",
-            "Early access to new features",
-            "Premium workspace tools"
-        ]
-    }
-];
-
-
-function openPlans() {
-
-    document
-        .getElementById("plansModal")
-        ?.remove();
-
-    const modal =
-        document.createElement("div");
-
-    modal.id =
-        "plansModal";
-
-    modal.style.cssText = `
-        position: fixed;
-        inset: 0;
-        z-index: 99999;
-
-        display: flex;
-        align-items: center;
-        justify-content: center;
-
-        padding: 24px;
-
-        background: rgba(0, 0, 0, .72);
-        backdrop-filter: blur(18px);
-
-        overflow-y: auto;
-    `;
-
-
-    modal.innerHTML = `
-
-        <div
-            style="
-                position:relative;
-                width:min(1060px,100%);
-                max-height:calc(100vh - 48px);
-                overflow:auto;
-
-                background:#10131a;
-                border:1px solid #252a35;
-                border-radius:24px;
-
-                box-shadow:
-                    0 40px 120px rgba(0,0,0,.65);
-
-                padding:32px;
-                color:#f4f5f7;
-            "
-        >
-
-            <button
-                type="button"
-                data-action="close-plans"
-
-                style="
-                    position:absolute;
-                    top:18px;
-                    right:18px;
-
-                    width:36px;
-                    height:36px;
-
-                    border:1px solid #292e39;
-                    border-radius:10px;
-
-                    background:#171a22;
-                    color:#aeb4c1;
-
-                    font-size:20px;
-                    cursor:pointer;
-                "
-            >
-                ×
-            </button>
-
-
-            <div
-                style="
-                    max-width:650px;
-                    margin:0 auto 34px;
-                    text-align:center;
-                "
-            >
-
-                <div
-                    style="
-                        color:#8f94a1;
-                        font-size:11px;
-                        font-weight:700;
-                        letter-spacing:1.5px;
-                        text-transform:uppercase;
-                    "
-                >
-                    BUSINESS BUILDER
-                </div>
-
-
-                <h2
-                    style="
-                        margin:10px 0 8px;
-
-                        font-size:42px;
-                        line-height:1.05;
-                        letter-spacing:-1.8px;
-                    "
-                >
-                    Choose the plan
-                    that fits how you build.
-                </h2>
-
-
-                <p
-                    style="
-                        margin:0;
-                        color:#8f96a5;
-                        font-size:13px;
-                        line-height:1.6;
-                    "
-                >
-                    Use AI when you need it.
-                    Keep your businesses and progress
-                    available on every plan.
-                </p>
-
-
-                <div
-                    style="
-                        display:inline-flex;
-                        align-items:center;
-                        gap:8px;
-
-                        margin-top:18px;
-                        padding:9px 13px;
-
-                        border:1px solid #292e39;
-                        border-radius:999px;
-
-                        background:#151820;
-
-                        color:#aeb4c1;
-                        font-size:11px;
-                    "
-                >
-                    <strong
-                        style="color:#fff;"
-                    >
-                        ${Number(state.credits ?? 0)}
-                    </strong>
-
-                    credits remaining
-                </div>
-
-            </div>
-
-
-            <div
-                style="
-                    display:grid;
-                    grid-template-columns:
-                        repeat(3,minmax(0,1fr));
-
-                    gap:14px;
-                "
-            >
-
-                ${CREDIT_PLANS.map(
-                    plan => `
-
-                    <article
-                        style="
-                            position:relative;
-
-                            padding:24px;
-
-                            border:
-                                1px solid
-                                ${
-                                    plan.popular
-                                        ? "rgba(128,102,255,.55)"
-                                        : "#252a35"
-                                };
-
-                            border-radius:20px;
-
-                            background:
-                                ${
-                                    plan.popular
-                                        ? "linear-gradient(180deg,#151525,#10131a)"
-                                        : "#10131a"
-                                };
-
-                            box-shadow:
-                                ${
-                                    plan.popular
-                                        ? "0 20px 70px rgba(128,102,255,.10)"
-                                        : "none"
-                                };
-                        "
-                    >
-
-                        ${
-                            plan.popular
-                                ? `
-                                    <div
-                                        style="
-                                            position:absolute;
-                                            top:14px;
-                                            right:14px;
-
-                                            padding:5px 8px;
-
-                                            border-radius:999px;
-
-                                            background:rgba(128,102,255,.14);
-                                            color:#b8afff;
-
-                                            font-size:9px;
-                                            font-weight:800;
-                                            letter-spacing:1px;
-                                        "
-                                    >
-                                        MOST POPULAR
-                                    </div>
-                                `
-                                : ""
-                        }
-
-
-                        <div
-                            style="
-                                color:#9ba1ae;
-                                font-size:11px;
-                                font-weight:700;
-                                letter-spacing:1.2px;
-                                text-transform:uppercase;
-                            "
-                        >
-                            ${escapeHTML(plan.name)}
-                        </div>
-
-
-                        <div
-                            style="
-                                margin-top:13px;
-                                font-size:36px;
-                                font-weight:800;
-                                letter-spacing:-1.5px;
-                            "
-                        >
-                            ${
-                                plan.price === 0
-                                    ? "$0"
-                                    : `$${plan.price.toFixed(2)}`
-                            }
-
-                            <span
-                                style="
-                                    color:#777e8d;
-                                    font-size:11px;
-                                    font-weight:500;
-                                    letter-spacing:0;
-                                "
-                            >
-                                ${
-                                    plan.price === 0
-                                        ? "forever"
-                                        : "/ month"
-                                }
-                            </span>
-                        </div>
-
-
-                        <div
-                            style="
-                                margin-top:4px;
-                                color:#d7d9df;
-                                font-size:13px;
-                                font-weight:700;
-                            "
-                        >
-                            ${plan.credits} AI credits
-                            ${
-                                plan.price > 0
-                                    ? " / month"
-                                    : ""
-                            }
-                        </div>
-
-
-                        <p
-                            style="
-                                min-height:58px;
-
-                                margin:
-                                    12px 0 0;
-
-                                color:#8f96a5;
-
-                                font-size:11px;
-                                line-height:1.6;
-                            "
-                        >
-                            ${escapeHTML(
-                                plan.description
-                            )}
-                        </p>
-
-
-                        <div
-                            style="
-                                margin-top:20px;
-                                padding-top:18px;
-
-                                border-top:
-                                    1px solid #252a35;
-                            "
-                        >
-
-                            ${plan.features.map(
-                                feature => `
-                                    <div
-                                        style="
-                                            display:flex;
-                                            gap:9px;
-
-                                            margin-bottom:10px;
-
-                                            color:#c8ccd5;
-
-                                            font-size:11px;
-                                            line-height:1.4;
-                                        "
-                                    >
-                                        <span
-                                            style="
-                                                color:#8f94a1;
-                                                font-weight:700;
-                                            "
-                                        >
-                                            ✓
-                                        </span>
-
-                                        <span>
-                                            ${escapeHTML(
-                                                feature
-                                            )}
-                                        </span>
-                                    </div>
-                                `
-                            ).join("")}
-
-                        </div>
-
-
-                        <button
-                            type="button"
-
-                            data-action="purchase-plan"
-
-                            data-plan="${plan.id}"
-
-                            ${
-                                plan.id === "free"
-                                    ? "disabled"
-                                    : ""
-                            }
-
-                            style="
-                                width:100%;
-                                margin-top:18px;
-
-                                padding:12px 14px;
-
-                                border-radius:10px;
-
-                                border:
-                                    1px solid
-                                    ${
-                                        plan.popular
-                                            ? "#8066ff"
-                                            : "#303642"
-                                    };
-
-                                background:
-                                    ${
-                                        plan.popular
-                                            ? "#8066ff"
-                                            : "#171a22"
-                                    };
-
-                                color:#fff;
-
-                                font-size:11px;
-                                font-weight:700;
-
-                                cursor:
-                                    ${
-                                        plan.id === "free"
-                                            ? "default"
-                                            : "pointer"
-                                    };
-
-                                opacity:
-                                    ${
-                                        plan.id === "free"
-                                            ? ".55"
-                                            : "1"
-                                    };
-                            "
-                        >
-                            ${
-                                plan.id === "free"
-                                    ? "Current Plan"
-                                    : `Continue with ${escapeHTML(plan.name)}`
-                            }
-                        </button>
-
-                    </article>
-
-                `
-                ).join("")}
-
-            </div>
-
-
-            <div
-                style="
-                    margin-top:22px;
-                    text-align:center;
-
-                    color:#707785;
-                    font-size:10px;
-                    line-height:1.6;
-                "
-            >
-                Your businesses, saved opportunities and workspace
-                progress remain available even when you have no AI credits.
-            </div>
-
-        </div>
-    `;
-
-
-    document.body.appendChild(
-        modal
+            };
+        }
     );
 }
 
 
-function closePlans() {
-
-    document
-        .getElementById("plansModal")
-        ?.remove();
-}
 /* =========================================================
-   EDGE FUNCTION
+   DISCOVER FORM PROGRESS
 ========================================================= */
 
+function updateDiscoverProgress() {
+
+    const fields = [
+
+        "#budget",
+
+        "#time",
+
+        "#skills",
+
+        "#interests",
+
+        "#vision",
+
+        "#additionalInfo",
+
+        "#businessType",
+
+        "#experience",
+
+        "#goal"
+
+    ];
+
+
+    const filled =
+        fields.filter(
+            selector => {
+
+                const element =
+                    $(selector);
+
+                return (
+                    element &&
+                    asText(
+                        element.value
+                    )
+                );
+            }
+        ).length;
+
+
+    const percentage =
+        Math.round(
+            filled /
+            fields.length *
+            100
+        );
+
+
+    if (
+        $("#formProgressText")
+    ) {
+
+        $("#formProgressText")
+            .textContent =
+            `${percentage}%`;
+    }
+
+
+    if (
+        $("#formProgressBar")
+    ) {
+
+        $("#formProgressBar")
+            .style.width =
+            `${percentage}%`;
+    }
+}
+
+
+/* =========================================================
+   AI REQUEST
+========================================================= */
+
+/**
+ * Centralized request helper for the Edge Function.
+ *
+ * The frontend never spends credits itself.
+ * Credit spending happens server-side.
+ */
 async function aiRequest(
     action,
     payload = {}
 ) {
 
     if (!state.user) {
+
         throw new Error(
             "You must be logged in."
         );
@@ -1534,53 +1794,77 @@ async function aiRequest(
     }
 
 
-    const response =
-        await fetch(
-            `${AI_WORKER_URL}/ai`,
-            {
-                method:
-                    "POST",
+    /* =====================================================
+       START JOB
+    ===================================================== */
 
-                headers: {
+    let startResponse;
 
-                    "Content-Type":
-                        "application/json",
 
-                    "Authorization":
-                        `Bearer ${session.access_token}`
-                },
+    try {
 
-                body:
-                    JSON.stringify({
-                        action,
-                        ...payload
-                    })
-            }
+        startResponse =
+            await fetch(
+                `${AI_WORKER_URL}/ai/start`,
+                {
+
+                    method:
+                        "POST",
+
+                    headers: {
+
+                        "Content-Type":
+                            "application/json",
+
+                        "Authorization":
+                            `Bearer ${session.access_token}`
+                    },
+
+                    body:
+                        JSON.stringify({
+                            action,
+                            ...payload
+                        })
+                }
+            );
+
+    } catch (
+        error
+    ) {
+
+        console.error(
+            "AI worker connection error:",
+            error
         );
 
+        throw new Error(
+            "Could not connect to the Business Builder AI worker."
+        );
+    }
 
-    const raw =
-        await response.text();
+
+    const startRaw =
+        await startResponse.text();
 
 
-    let result =
+    let startData =
         null;
 
 
     try {
 
-        result =
-            raw
+        startData =
+            startRaw
                 ? JSON.parse(
-                    raw
+                    startRaw
                 )
                 : null;
 
     } catch {
 
         console.error(
-            "AI worker returned non-JSON:",
-            raw
+            "AI worker returned invalid JSON:",
+            startRaw
         );
 
         throw new Error(
@@ -1590,16 +1874,18 @@ async function aiRequest(
 
 
     if (
-        !response.ok
+        !startResponse.ok
     ) {
 
         const message =
-            result?.error?.message ||
-            `AI worker error (${response.status}).`;
+            startData
+                ?.error
+                ?.message ||
+            `AI worker error (${startResponse.status}).`;
 
 
         if (
-            response.status ===
+            startResponse.status ===
             402
         ) {
 
@@ -1612,7 +1898,7 @@ async function aiRequest(
 
 
         if (
-            response.status ===
+            startResponse.status ===
             401
         ) {
 
@@ -1629,334 +1915,1627 @@ async function aiRequest(
 
 
     if (
-        typeof result
+        typeof startData
             ?.creditsRemaining ===
         "number"
     ) {
 
         state.credits =
-            result.creditsRemaining;
+            startData
+                .creditsRemaining;
 
         updateAuthUIState();
     }
 
 
-    return result;
+    /*
+     * Normal immediate result.
+     */
+    if (
+        !startData?.pending
+    ) {
+
+        return startData;
+    }
+
+
+    const jobId =
+        startData.jobId ||
+        startData.requestId;
+
+
+    if (!jobId) {
+
+        throw new Error(
+            "The AI worker started a job but did not return a job ID."
+        );
+    }
+
+
+    notify(
+        "AI is working on your project...",
+        "info"
+    );
+
+
+    /* =====================================================
+       POLL JOB
+    ===================================================== */
+
+    const MAX_POLLS =
+        180;
+
+
+    for (
+        let attempt = 0;
+        attempt < MAX_POLLS;
+        attempt++
+    ) {
+
+        await new Promise(
+            resolve =>
+                setTimeout(
+                    resolve,
+                    2000
+                )
+        );
+
+
+        let response;
+
+
+        try {
+
+            response =
+                await fetch(
+                    `${AI_WORKER_URL}/ai/status/${encodeURIComponent(jobId)}`,
+                    {
+
+                        method:
+                            "GET",
+
+                        headers: {
+
+                            "Authorization":
+                                `Bearer ${session.access_token}`
+                        }
+                    }
+                );
+
+        } catch (
+            error
+        ) {
+
+            console.warn(
+                "AI status request failed:",
+                error
+            );
+
+            continue;
+        }
+
+
+        const raw =
+            await response.text();
+
+
+        let data =
+            null;
+
+
+        try {
+
+            data =
+                raw
+                    ? JSON.parse(
+                        raw
+                    )
+                    : null;
+
+        } catch {
+
+            console.warn(
+                "AI status returned invalid JSON."
+            );
+
+            continue;
+        }
+
+
+        if (
+            !response.ok
+        ) {
+
+            throw new Error(
+                data
+                    ?.error
+                    ?.message ||
+                `AI worker error (${response.status}).`
+            );
+        }
+
+
+        /*
+         * Still working.
+         */
+        if (
+            data?.pending
+        ) {
+
+            continue;
+        }
+
+
+        /*
+         * Update credits if supplied.
+         */
+        if (
+            typeof data
+                ?.creditsRemaining ===
+            "number"
+        ) {
+
+            state.credits =
+                data
+                    .creditsRemaining;
+
+            updateAuthUIState();
+        }
+
+
+        notify(
+            "AI analysis complete.",
+            "success"
+        );
+
+
+        return data;
+    }
+
+
+    throw new Error(
+        "The AI job is taking longer than expected. Check My Projects again shortly."
+    );
 }
+    /*
+     * =====================================================
+     * START
+     * =====================================================
+     */
+
+    const started =
+        await request(
+            action,
+            payload
+        );
+
+
+    /*
+     * Some future/simple endpoint may still
+     * return immediately.
+     */
+
+    if (
+        !started?.pending
+    ) {
+
+        if (
+            typeof started
+                ?.creditsRemaining ===
+            "number"
+        ) {
+
+            state.credits =
+                started.creditsRemaining;
+
+            updateAuthUIState();
+        }
+
+        return started;
+    }
+
+
+    const jobId =
+        started.jobId;
+
+
+    if (!jobId) {
+
+        throw new Error(
+            "The AI job was created without a job ID."
+        );
+    }
+
+
+    notify(
+        "Business Builder is working on it...",
+        "info"
+    );
+
+
+    /*
+     * =====================================================
+     * POLL
+     * =====================================================
+     */
+
+    const maxAttempts =
+        180;
+
+
+    for (
+        let attempt = 0;
+        attempt < maxAttempts;
+        attempt++
+    ) {
+
+        await new Promise(
+            resolve =>
+                setTimeout(
+                    resolve,
+                    2000
+                )
+        );
+
+
+        const result =
+            await request(
+                "ai_status",
+                {
+                    jobId
+                }
+            );
+
+
+        if (
+            result.status ===
+                "queued" ||
+            result.status ===
+                "running"
+        ) {
+
+            continue;
+        }
+
+
+        /*
+         * Background job failed.
+         */
+
+        if (
+            result.status ===
+            "failed"
+        ) {
+
+            throw new Error(
+                result.error ||
+                "The AI job failed."
+            );
+        }
+
+
+        /*
+         * Completed.
+         */
+
+        if (
+            result.status ===
+            "completed"
+        ) {
+
+            notify(
+                "AI analysis complete.",
+                "success"
+            );
+
+
+            return {
+                ok:
+                    true,
+
+                ...(result.result ||
+                    {})
+            };
+        }
+    }
+
+
+    throw new Error(
+        "The AI is taking longer than expected. Check My Projects shortly."
+    );
+
+
 /* =========================================================
-   DISCOVER
+   PROJECT ANALYSIS
 ========================================================= */
 
-async function analyzeOpportunities(event) {
+/**
+ * Start the Great Revamp analysis.
+ *
+ * Important:
+ * Skills and interests are contextual now.
+ * The natural-language "vision" is the required
+ * primary input.
+ */
+async function analyzeProject(
+    event
+) {
 
     event.preventDefault();
 
+
     if (!state.user) {
-        openAuth("login");
+
+        openAuth(
+            "login"
+        );
+
         return;
     }
 
-    if (state.analysisBusy)
+
+    if (
+        state.analysisBusy
+    ) {
+
         return;
+    }
+
 
     const profile =
         getDiscoverProfile();
 
-    if (!profile.skills.length) {
+
+    if (
+        !profile.vision
+    ) {
+
         notify(
-            "Add at least one skill.",
+            "Tell us what you want to build first.",
             "warning"
         );
-        $("#skills").focus();
+
+
+        $("#vision")
+            ?.focus();
+
+
         return;
     }
 
-    if (!profile.interests.length) {
-        notify(
-            "Add at least one interest.",
-            "warning"
-        );
-        $("#interests").focus();
-        return;
-    }
 
-    state.analysisBusy = true;
+    state.analysisBusy =
+        true;
+
 
     const button =
         $("#analyzeButton");
 
+
     setButtonLoading(
         button,
         true,
-        "Analyzing..."
+        "Understanding your idea..."
     );
+
 
     renderAnalysisLoading();
 
+
     try {
 
+        /*
+         * Keep the profile synchronized.
+         */
         await saveProfileFromDiscover();
 
+
+        /*
+         * Ask the AI to understand the project.
+         */
         const result =
-    await aiRequest(
-        "analyze",
-        {
-            profile
+            await aiRequest(
+                "analyze",
+                {
+                    profile
+                }
+            );
+
+
+        if (
+            result?.insufficientCredits
+        ) {
+
+            return;
         }
-    );
 
-if (
-    result?.insufficientCredits
-) {
-    return;
-}
 
-state.opportunities =
-    array(result.opportunities);
+        /*
+         * The new backend returns one analysis object.
+         */
+        state.projectAnalysis =
+            result.analysis ||
+            null;
 
-        renderOpportunities();
+
+        if (
+            !state.projectAnalysis
+        ) {
+
+            throw new Error(
+                "The AI did not return a project blueprint."
+            );
+        }
+
+
+        const project =
+            state.projectAnalysis.project ||
+            {};
+
+
+        /*
+         * Keep the existing opportunity system alive
+         * as a compatibility layer.
+         *
+         * Internally, this now represents the user's
+         * analyzed project rather than a generic idea.
+         */
+        state.opportunities = [
+
+            {
+
+                opportunityKey:
+                    createId(),
+
+                title:
+                    project.name ||
+                    "My Project",
+
+                summary:
+                    project.description ||
+                    profile.vision,
+
+                project,
+
+                analysis:
+                    state.projectAnalysis
+
+            }
+
+        ];
+
+
+        renderProjectAnalysis();
+
 
         notify(
-            `${state.opportunities.length} opportunities found.`,
+            "Your custom blueprint is ready.",
             "success"
         );
+
 
     } catch (error) {
 
         console.error(
-            "Analysis error:",
+            "Project analysis error:",
             error
         );
 
+
         renderAnalysisError(
-            friendlyError(error)
+            friendlyError(
+                error
+            )
         );
+
 
     } finally {
 
-        state.analysisBusy = false;
+        state.analysisBusy =
+            false;
+
 
         setButtonLoading(
             button,
             false,
-            "Analyze My Opportunities →"
+            "Understand & Build My Blueprint"
         );
+
+
+        refreshIcons();
     }
 }
+
+
+/**
+ * The HTML currently submits to analyzeOpportunities.
+ *
+ * Keep this alias so the existing form connection
+ * continues to work without changing the HTML.
+ */
+const analyzeOpportunities =
+    analyzeProject;
+
+
+/* =========================================================
+   ANALYSIS LOADING / ERROR UI
+========================================================= */
 
 function renderAnalysisLoading() {
 
-    $("#discoverResults")
-        .classList.remove("hidden");
+    const results =
+        $("#discoverResults");
 
-    $("#resultCount")
-        .textContent = "Analyzing";
 
-    $("#businessCards").innerHTML = `
-        <div class="loading-card">
-            <div class="spinner"></div>
-            <strong>Analyzing your profile</strong>
-            <span>
-                Comparing budget, skills, interests, time and goals...
-            </span>
-        </div>
-    `;
+    if (
+        results
+    ) {
 
-    $("#discoverResults")
-        .scrollIntoView({
-            behavior: "smooth",
-            block: "start"
+        results.classList.remove(
+            "hidden"
+        );
+    }
+
+
+    if (
+        $("#resultCount")
+    ) {
+
+        $("#resultCount")
+            .textContent =
+            "Thinking";
+    }
+
+
+    if (
+        $("#resultsSubtext")
+    ) {
+
+        $("#resultsSubtext")
+            .textContent =
+            "Business Builder is figuring out what you are actually trying to build.";
+    }
+
+
+    if (
+        $("#businessCards")
+    ) {
+
+        $("#businessCards")
+            .innerHTML = `
+
+                <div class="loading-card">
+
+                    <div class="spinner"></div>
+
+                    <strong>
+                        Understanding your project
+                    </strong>
+
+                    <span>
+                        Identifying the project type,
+                        audience, problem, stage,
+                        requirements and best workflow...
+                    </span>
+
+                </div>
+
+            `;
+    }
+
+
+    results
+        ?.scrollIntoView({
+            behavior:
+                "smooth",
+            block:
+                "start"
         });
 }
 
-function renderAnalysisError(message) {
+
+function renderAnalysisError(
+    message
+) {
 
     $("#discoverResults")
-        .classList.remove("hidden");
+        ?.classList
+        .remove(
+            "hidden"
+        );
 
-    $("#resultCount")
-        .textContent = "Error";
 
-    $("#businessCards").innerHTML = `
-        <div class="loading-card">
-            <strong>Analysis unavailable</strong>
-            <span>${escapeHTML(message)}</span>
-            <div style="margin-top:16px;">
-                <button
-                    class="button primary"
-                    data-action="retry-analysis"
-                >
-                    Try Again
-                </button>
-            </div>
-        </div>
-    `;
-}
+    if (
+        $("#resultCount")
+    ) {
 
-function renderOpportunities() {
-
-    const opportunities =
-        state.opportunities;
-
-    $("#discoverResults")
-        .classList.remove("hidden");
-
-    $("#resultCount")
-        .textContent =
-            `${opportunities.length} idea${opportunities.length === 1 ? "" : "s"}`;
-
-    if (!opportunities.length) {
-
-        $("#businessCards").innerHTML = `
-            <div class="empty-state">
-                <div class="empty-state-icon">⌕</div>
-                <h3>No opportunities found</h3>
-                <p>
-                    Try giving more detail about your skills,
-                    interests or goal.
-                </p>
-            </div>
-        `;
-
-        return;
+        $("#resultCount")
+            .textContent =
+            "Error";
     }
 
-    $("#businessCards").innerHTML =
-        opportunities.map(
-            (opportunity, index) => `
-                <article class="opportunity-card">
 
-                    <div class="card-top">
+    if (
+        $("#businessCards")
+    ) {
 
-                        <div>
-                            <p class="eyebrow">
-                                OPPORTUNITY ${index + 1}
-                            </p>
-                        </div>
+        $("#businessCards")
+            .innerHTML = `
 
-                        <div>
-                            <div
-                                class="score"
-                                title="${escapeAttribute(opportunity.estimatedStartComplexity)}"
-                            >
-                                <span style="width:${complexityPercent(opportunity.estimatedStartComplexity)}%"></span>
-                            </div>
-                        </div>
+                <div class="loading-card">
 
-                    </div>
+                    <strong>
+                        Analysis unavailable
+                    </strong>
 
-                    <h3>
-                        ${escapeHTML(opportunity.title)}
-                    </h3>
+                    <span>
+                        ${escapeHTML(
+                            message
+                        )}
+                    </span>
 
-                    <p>
-                        ${escapeHTML(opportunity.summary)}
-                    </p>
 
-                    <div class="tags">
-                        ${
-                            array(opportunity.requiredSkills)
-                                .slice(0, 5)
-                                .map(skill =>
-                                    `<span>${escapeHTML(skill)}</span>`
-                                )
-                                .join("")
-                        }
-
-                        <span>
-                            ${escapeHTML(
-                                opportunity.estimatedStartComplexity
-                            )}
-                        </span>
-                    </div>
-
-                    <div class="why-fit">
-
-                        <strong>Why it fits</strong>
-
-                        <ul>
-                            ${
-                                array(opportunity.whyItFits)
-                                    .slice(0, 4)
-                                    .map(reason =>
-                                        `<li>${escapeHTML(reason)}</li>`
-                                    )
-                                    .join("")
-                            }
-                        </ul>
-
-                    </div>
-
-                    <div class="card-actions">
+                    <div
+                        style="
+                            margin-top:16px;
+                        "
+                    >
 
                         <button
                             class="button primary"
-                            data-action="explore"
-                            data-id="${escapeAttribute(opportunity.opportunityKey)}"
+                            data-action="retry-analysis"
                         >
-                            Explore →
-                        </button>
-
-                        <button
-                            class="button secondary"
-                            data-action="save-opportunity"
-                            data-id="${escapeAttribute(opportunity.opportunityKey)}"
-                        >
-                            Save
+                            Try Again
                         </button>
 
                     </div>
 
-                </article>
-            `
-        ).join("");
-}
+                </div>
 
-function complexityPercent(value) {
-
-    switch (
-        String(value).toLowerCase()
-    ) {
-        case "low":
-            return 35;
-
-        case "medium":
-            return 65;
-
-        case "high":
-            return 90;
-
-        default:
-            return 60;
+            `;
     }
-}
-
-function getOpportunity(key) {
-
-    return state.opportunities.find(
-        item =>
-            item.opportunityKey ===
-            key
-    );
 }
 
 
 /* =========================================================
-   SAVE OPPORTUNITY
+   END OF CHUNK 1
+========================================================= */
+/* =========================================================
+   PROJECT ANALYSIS — RESULTS UI
 ========================================================= */
 
-async function saveOpportunity(key) {
+/**
+ * Render the AI's understanding of the project.
+ *
+ * This replaces the old "list of generic business ideas"
+ * with one custom project blueprint.
+ */
+function renderProjectAnalysis() {
 
-    const opportunity =
-        getOpportunity(key);
+    const analysis =
+        state.projectAnalysis;
 
-    if (!opportunity) {
-        notify(
-            "Opportunity no longer exists.",
-            "error"
-        );
+    if (!analysis) {
         return;
     }
+
+
+    const project =
+        analysis.project || {};
+
+    const vision =
+        analysis.vision || {};
+
+    const blueprint =
+        analysis.blueprint || {};
+
+    const stages =
+        asArray(
+            analysis.blueprintStages
+        );
+
+    const tasks =
+        asArray(
+            analysis.tasks
+        );
+
+    const tools =
+        asArray(
+            analysis.tools
+        );
+
+    const resources =
+        asArray(
+            analysis.resources
+        );
+
+    const milestones =
+        asArray(
+            analysis.milestones
+        );
+
+    const nextBestAction =
+        analysis.nextBestAction || {};
+
+
+    const results =
+        $("#discoverResults");
+
+
+    if (results) {
+
+        results.classList.remove(
+            "hidden"
+        );
+    }
+
+
+    if (
+        $("#resultCount")
+    ) {
+
+        $("#resultCount")
+            .textContent =
+            "Blueprint ready";
+    }
+
+
+    if (
+        $("#resultsSubtext")
+    ) {
+
+        $("#resultsSubtext")
+            .textContent =
+            "Business Builder designed a system specifically around your idea.";
+    }
+
+
+    if (
+        !$("#businessCards")
+    ) {
+
+        return;
+    }
+
+
+    const firstOpportunity =
+        state.opportunities[0];
+
+
+    $("#businessCards")
+        .innerHTML = `
+
+            <article
+                class="project-understanding"
+            >
+
+                <!-- =========================================
+                     PROJECT HEADER
+                ========================================== -->
+
+                <div class="project-top">
+
+                    <div>
+
+                        <span class="project-type">
+
+                            ✦
+
+                            ${escapeHTML(
+                                formatProjectType(
+                                    project.type
+                                )
+                            )}
+
+                            ${
+                                project.subtype
+                                    ? `
+                                        ·
+                                        ${escapeHTML(
+                                            formatProjectType(
+                                                project.subtype
+                                            )
+                                        )}
+                                    `
+                                    : ""
+                            }
+
+                        </span>
+
+
+                        <h3>
+                            ${escapeHTML(
+                                project.name ||
+                                "My Project"
+                            )}
+                        </h3>
+
+
+                        <p>
+                            ${escapeHTML(
+                                project.description ||
+                                vision.building ||
+                                ""
+                            )}
+                        </p>
+
+                    </div>
+
+
+                    <div class="confidence">
+
+                        <span>
+                            AI confidence
+                        </span>
+
+                        <strong>
+                            ${
+                                Math.round(
+                                    asNumber(
+                                        project.confidence,
+                                        0.8
+                                    ) * 100
+                                )
+                            }%
+                        </strong>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =========================================
+                     CORE PROJECT UNDERSTANDING
+                ========================================== -->
+
+                <div class="insight-grid">
+
+                    <div class="insight-card">
+
+                        <span>
+                            Who it's for
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                project.customer ||
+                                "Not clear yet"
+                            )}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Problem / opportunity
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                project.problem ||
+                                "Needs validation"
+                            )}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Current stage
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                project.stage ||
+                                "Idea"
+                            )}
+                        </strong>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =========================================
+                     VISION
+                ========================================== -->
+
+                <div class="section-block">
+
+                    <h4>
+                        Vision
+                    </h4>
+
+
+                    <div class="insight-grid">
+
+                        <div class="insight-card">
+
+                            <span>
+                                What you're building
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    vision.building ||
+                                    project.description ||
+                                    ""
+                                )}
+                            </strong>
+
+                        </div>
+
+
+                        <div class="insight-card">
+
+                            <span>
+                                Audience
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    vision.audience ||
+                                    project.customer ||
+                                    "Not defined"
+                                )}
+                            </strong>
+
+                        </div>
+
+
+                        <div class="insight-card">
+
+                            <span>
+                                Goal
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    vision.goal ||
+                                    "Define success"
+                                )}
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =========================================
+                     BLUEPRINT
+                ========================================== -->
+
+                <div class="section-block">
+
+                    <h4>
+                        Blueprint
+                    </h4>
+
+
+                    <div class="insight-grid">
+
+                        <div class="insight-card">
+
+                            <span>
+                                Project / business model
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    blueprint.model ||
+                                    "To be refined"
+                                )}
+                            </strong>
+
+                        </div>
+
+
+                        <div class="insight-card">
+
+                            <span>
+                                Core offer
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    blueprint.coreOffer ||
+                                    "To be defined"
+                                )}
+                            </strong>
+
+                        </div>
+
+
+                        <div class="insight-card">
+
+                            <span>
+                                Revenue model
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    blueprint.revenueModel ||
+                                    "Not decided"
+                                )}
+                            </strong>
+
+                        </div>
+
+
+                        <div class="insight-card">
+
+                            <span>
+                                Competition
+                            </span>
+
+                            <strong>
+                                ${escapeHTML(
+                                    blueprint.competition ||
+                                    "Research required"
+                                )}
+                            </strong>
+
+                        </div>
+
+                    </div>
+
+                </div>
+
+
+                <!-- =========================================
+                     DEVELOPMENT STAGES
+                ========================================== -->
+
+                ${
+                    stages.length
+                        ? `
+
+                            <div
+                                class="section-block"
+                            >
+
+                                <h4>
+                                    Development path
+                                </h4>
+
+
+                                <div
+                                    class="stage-row"
+                                >
+
+                                    ${
+                                        stages
+                                            .map(
+                                                (
+                                                    stage,
+                                                    index
+                                                ) => {
+
+                                                    const title =
+                                                        typeof stage ===
+                                                        "string"
+
+                                                            ? stage
+
+                                                            : (
+                                                                stage.title ||
+                                                                stage.name ||
+                                                                "Stage"
+                                                            );
+
+                                                    return `
+
+                                                        <div
+                                                            class="stage-chip"
+                                                        >
+
+                                                            <span>
+                                                                ${
+                                                                    index +
+                                                                    1
+                                                                }
+                                                            </span>
+
+                                                            ${escapeHTML(
+                                                                title
+                                                            )}
+
+                                                        </div>
+
+                                                    `;
+                                                }
+                                            )
+                                            .join("")
+                                    }
+
+                                </div>
+
+                            </div>
+
+                        `
+                        : ""
+                }
+
+
+                <!-- =========================================
+                     FIRST TASKS
+                ========================================== -->
+
+                ${
+                    tasks.length
+                        ? `
+
+                            <div
+                                class="section-block"
+                            >
+
+                                <h4>
+                                    First actions
+                                </h4>
+
+
+                                <div
+                                    class="preview-task-grid"
+                                >
+
+                                    ${
+                                        tasks
+                                            .slice(
+                                                0,
+                                                6
+                                            )
+                                            .map(
+                                                task => `
+
+                                                    <div
+                                                        class="preview-task"
+                                                    >
+
+                                                        <span
+                                                            class="eyebrow"
+                                                        >
+                                                            ${escapeHTML(
+                                                                task.stage ||
+                                                                "Current"
+                                                            )}
+                                                        </span>
+
+
+                                                        <strong>
+                                                            ${escapeHTML(
+                                                                task.title ||
+                                                                "Task"
+                                                            )}
+                                                        </strong>
+
+
+                                                        <p>
+                                                            ${escapeHTML(
+                                                                task.description ||
+                                                                ""
+                                                            )}
+                                                        </p>
+
+                                                    </div>
+
+                                                `
+                                            )
+                                            .join("")
+                                    }
+
+                                </div>
+
+                            </div>
+
+                        `
+                        : ""
+                }
+
+
+                <!-- =========================================
+                     TOOLS
+                ========================================== -->
+
+                ${
+                    tools.length
+                        ? `
+
+                            <div
+                                class="section-block"
+                            >
+
+                                <h4>
+                                    Tools
+                                </h4>
+
+
+                                <div
+                                    class="tool-preview-grid"
+                                >
+
+                                    ${
+                                        tools
+                                            .slice(
+                                                0,
+                                                8
+                                            )
+                                            .map(
+                                                tool => `
+
+                                                    <div
+                                                        class="tool-preview"
+                                                    >
+
+                                                        <strong>
+                                                            ${escapeHTML(
+                                                                tool.name ||
+                                                                tool.title ||
+                                                                "Tool"
+                                                            )}
+                                                        </strong>
+
+
+                                                        <span>
+                                                            ${escapeHTML(
+                                                                tool.description ||
+                                                                tool.whyNeeded ||
+                                                                "Useful for this project."
+                                                            )}
+                                                        </span>
+
+
+                                                        ${
+                                                            tool.cost
+                                                                ? `
+                                                                    <small>
+                                                                        ${escapeHTML(
+                                                                            tool.cost
+                                                                        )}
+                                                                    </small>
+                                                                `
+                                                                : ""
+                                                        }
+
+
+                                                        ${
+                                                            tool.taskTitle
+                                                                ? `
+                                                                    <small>
+                                                                        For:
+                                                                        ${escapeHTML(
+                                                                            tool.taskTitle
+                                                                        )}
+                                                                    </small>
+                                                                `
+                                                                : ""
+                                                        }
+
+                                                    </div>
+
+                                                `
+                                            )
+                                            .join("")
+                                    }
+
+                                </div>
+
+                            </div>
+
+                        `
+                        : ""
+                }
+
+
+                <!-- =========================================
+                     RESOURCES
+                ========================================== -->
+
+                ${
+                    resources.length
+                        ? `
+
+                            <div
+                                class="section-block"
+                            >
+
+                                <h4>
+                                    Resources
+                                </h4>
+
+
+                                <div
+                                    class="resource-list"
+                                >
+
+                                    ${
+                                        resources
+                                            .slice(
+                                                0,
+                                                6
+                                            )
+                                            .map(
+                                                resource =>
+                                                    renderResource(
+                                                        resource
+                                                    )
+                                            )
+                                            .join("")
+                                    }
+
+                                </div>
+
+                            </div>
+
+                        `
+                        : ""
+                }
+
+
+                <!-- =========================================
+                     MILESTONES
+                ========================================== -->
+
+                ${
+                    milestones.length
+                        ? `
+
+                            <div
+                                class="section-block"
+                            >
+
+                                <h4>
+                                    Milestones
+                                </h4>
+
+
+                                <div
+                                    class="pill-row"
+                                >
+
+                                    ${
+                                        milestones
+                                            .map(
+                                                milestone => `
+
+                                                    <span
+                                                        class="pill"
+                                                    >
+                                                        ${escapeHTML(
+                                                            milestone.title ||
+                                                            milestone.name ||
+                                                            ""
+                                                        )}
+                                                    </span>
+
+                                                `
+                                            )
+                                            .join("")
+                                    }
+
+                                </div>
+
+                            </div>
+
+                        `
+                        : ""
+                }
+
+
+                <!-- =========================================
+                     NEXT BEST ACTION
+                ========================================== -->
+
+                <div
+                    class="next-best"
+                >
+
+                    <div class="label">
+
+                        ⚡
+
+                        NEXT BEST ACTION
+
+                    </div>
+
+
+                    <h3>
+
+                        ${escapeHTML(
+                            nextBestAction.title ||
+                            tasks[0]?.title ||
+                            "Start the first task"
+                        )}
+
+                    </h3>
+
+
+                    <p>
+
+                        ${escapeHTML(
+                            nextBestAction.why ||
+                            nextBestAction.description ||
+                            "Business Builder selected the highest-leverage next move based on your current project."
+                        )}
+
+                    </p>
+
+
+                    ${
+                        nextBestAction
+                            .successLooksLike
+
+                            ? `
+                                <p>
+
+                                    <strong>
+                                        Success looks like:
+                                    </strong>
+
+                                    ${escapeHTML(
+                                        nextBestAction
+                                            .successLooksLike
+                                    )}
+
+                                </p>
+                            `
+                            : ""
+                    }
+
+                </div>
+
+
+                <!-- =========================================
+                     ACTIONS
+                ========================================== -->
+
+                <div
+                    class="card-actions"
+                >
+
+                    ${
+                        firstOpportunity
+
+                            ? `
+
+                                <button
+                                    class="button primary"
+                                    data-action="build-business"
+                                    data-id="${escapeAttribute(
+                                        firstOpportunity
+                                            .opportunityKey
+                                    )}"
+                                >
+                                    Build This Project →
+
+                                </button>
+
+
+                                <button
+                                    class="button secondary"
+                                    data-action="save-opportunity"
+                                    data-id="${escapeAttribute(
+                                        firstOpportunity
+                                            .opportunityKey
+                                    )}"
+                                >
+                                    Save
+
+                                </button>
+
+                            `
+                            : ""
+                    }
+
+                </div>
+
+            </article>
+
+        `;
+
+
+    refreshIcons();
+}
+
+
+/* =========================================================
+   SAVE / LOAD PROJECT IDEAS
+========================================================= */
+
+function getOpportunity(
+    key
+) {
+
+    const current =
+        state.opportunities.find(
+            opportunity =>
+                String(
+                    opportunity.opportunityKey
+                ) ===
+                String(key)
+        );
+
+
+    if (current) {
+        return current;
+    }
+
+
+    const saved =
+        state.savedOpportunities.find(
+            item =>
+                String(
+                    item.opportunity_key
+                ) ===
+                String(key)
+        );
+
+
+    return (
+        saved?.opportunity_data ||
+        null
+    );
+}
+
+
+async function saveOpportunity(
+    key
+) {
+
+    if (!state.user)
+        return;
+
+
+    const opportunity =
+        getOpportunity(
+            key
+        );
+
+
+    if (!opportunity) {
+
+        notify(
+            "This project could not be found.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    const opportunityKey =
+        opportunity.opportunityKey ||
+        key;
+
+
+    const payload = {
+
+        user_id:
+            state.user.id,
+
+        opportunity_key:
+            opportunityKey,
+
+        title:
+            opportunity.title ||
+            opportunity.project?.name ||
+            "Saved Project",
+
+        summary:
+            opportunity.summary ||
+            opportunity.project?.description ||
+            "",
+
+        opportunity_data:
+            opportunity
+
+    };
+
 
     try {
 
@@ -1964,71 +3543,53 @@ async function saveOpportunity(key) {
             error
         } =
             await supabaseClient
-                .from("saved_opportunities")
+                .from(
+                    "saved_opportunities"
+                )
                 .upsert(
-                    {
-                        user_id:
-                            state.user.id,
-
-                        opportunity_key:
-                            opportunity.opportunityKey,
-
-                        title:
-                            opportunity.title,
-
-                        summary:
-                            opportunity.summary,
-
-                        opportunity_data:
-                            opportunity
-                    },
+                    payload,
                     {
                         onConflict:
                             "user_id,opportunity_key"
                     }
                 );
 
-        if (error) throw error;
 
-        state.savedOpportunities =
-            [
-                {
-                    user_id:
-                        state.user.id,
+        if (error) {
+            throw error;
+        }
 
-                    opportunity_key:
-                        opportunity.opportunityKey,
 
-                    title:
-                        opportunity.title,
+        state.savedOpportunities = [
 
-                    summary:
-                        opportunity.summary,
+            payload,
 
-                    opportunity_data:
-                        opportunity
-                },
-                ...state.savedOpportunities.filter(
+            ...state.savedOpportunities
+                .filter(
                     item =>
                         item.opportunity_key !==
-                        opportunity.opportunityKey
+                        opportunityKey
                 )
-            ];
+
+        ];
+
 
         notify(
-            "Opportunity saved.",
+            "Project saved.",
             "success"
         );
+
 
     } catch (error) {
 
         console.error(
-            "Save opportunity error:",
+            "Save project error:",
             error
         );
 
+
         notify(
-            "Could not save this opportunity.",
+            "Could not save this project.",
             "error"
         );
     }
@@ -2036,608 +3597,817 @@ async function saveOpportunity(key) {
 
 
 /* =========================================================
-   EXPLORE MODAL
+   EXPLORE PROJECT
 ========================================================= */
 
-function exploreOpportunity(key) {
+function exploreOpportunity(
+    key
+) {
 
     const opportunity =
-        getOpportunity(key);
+        getOpportunity(
+            key
+        );
 
-    if (!opportunity) return;
 
-    const existing =
-        $("#opportunityModal");
+    if (!opportunity)
+        return;
 
-    if (existing)
-        existing.remove();
+
+    $("#opportunityModal")
+        ?.remove();
+
+
+    const analysis =
+        opportunity.analysis ||
+        state.projectAnalysis ||
+        {};
+
+
+    const project =
+        analysis.project ||
+        opportunity.project ||
+        {};
+
+
+    const blueprint =
+        analysis.blueprint ||
+        {};
+
+
+    const tasks =
+        asArray(
+            analysis.tasks
+        );
+
+
+    const tools =
+        asArray(
+            analysis.tools
+        );
+
 
     const modal =
-        document.createElement("div");
+        document.createElement(
+            "div"
+        );
+
 
     modal.id =
         "opportunityModal";
 
+
     modal.className =
         "modal";
 
-    modal.innerHTML = `
-        <div class="modal-backdrop" data-action="close-opportunity"></div>
 
-        <div class="auth-card">
+    modal.innerHTML = `
+
+        <div
+            class="modal-backdrop"
+            data-action="close-opportunity"
+        ></div>
+
+
+        <div
+            class="auth-card project-modal"
+        >
 
             <button
                 class="modal-close"
                 data-action="close-opportunity"
+                aria-label="Close"
             >
                 ×
             </button>
 
-            <p class="eyebrow">
-                OPPORTUNITY
-            </p>
+
+            <span
+                class="project-type"
+            >
+                ${escapeHTML(
+                    formatProjectType(
+                        project.type
+                    )
+                )}
+            </span>
+
 
             <h2>
-                ${escapeHTML(opportunity.title)}
+                ${escapeHTML(
+                    project.name ||
+                    opportunity.title ||
+                    "My Project"
+                )}
             </h2>
 
+
             <p class="muted">
-                ${escapeHTML(opportunity.summary)}
+
+                ${escapeHTML(
+                    project.description ||
+                    opportunity.summary ||
+                    ""
+                )}
+
             </p>
 
-            <div class="why-fit" style="margin-top:20px;">
 
-                <strong>Why this fits you</strong>
+            <!-- PROJECT FACTS -->
 
-                <ul>
-                    ${
-                        array(opportunity.whyItFits)
-                            .map(item =>
-                                `<li>${escapeHTML(item)}</li>`
-                            )
-                            .join("")
-                    }
-                </ul>
+            <div
+                class="insight-grid"
+                style="margin-top:18px;"
+            >
+
+                <div class="insight-card">
+
+                    <span>
+                        Customer
+                    </span>
+
+                    <strong>
+                        ${escapeHTML(
+                            project.customer ||
+                            "Not defined"
+                        )}
+                    </strong>
+
+                </div>
+
+
+                <div class="insight-card">
+
+                    <span>
+                        Problem
+                    </span>
+
+                    <strong>
+                        ${escapeHTML(
+                            project.problem ||
+                            "Needs validation"
+                        )}
+                    </strong>
+
+                </div>
+
+
+                <div class="insight-card">
+
+                    <span>
+                        Stage
+                    </span>
+
+                    <strong>
+                        ${escapeHTML(
+                            project.stage ||
+                            "Idea"
+                        )}
+                    </strong>
+
+                </div>
 
             </div>
+
+
+            <!-- BLUEPRINT -->
 
             <div class="why-fit">
 
-                <strong>What you'll need</strong>
+                <strong>
+                    Blueprint
+                </strong>
 
-                <ul>
-                    ${
-                        array(opportunity.requiredSkills)
-                            .map(item =>
-                                `<li>${escapeHTML(item)}</li>`
-                            )
-                            .join("")
-                    }
-                </ul>
+
+                <p>
+                    <b>Model:</b>
+                    ${escapeHTML(
+                        blueprint.model ||
+                        "To be defined"
+                    )}
+                </p>
+
+
+                <p>
+                    <b>Core offer:</b>
+                    ${escapeHTML(
+                        blueprint.coreOffer ||
+                        "To be defined"
+                    )}
+                </p>
+
+
+                <p>
+                    <b>Revenue:</b>
+                    ${escapeHTML(
+                        blueprint.revenueModel ||
+                        "Not decided"
+                    )}
+                </p>
+
+
+                <p>
+                    <b>Competition:</b>
+                    ${escapeHTML(
+                        blueprint.competition ||
+                        "Research required"
+                    )}
+                </p>
 
             </div>
 
-            <div class="why-fit">
 
-                <strong>Suggested first steps</strong>
+            <!-- TASKS -->
 
-                <ul>
-                    ${
-                        array(opportunity.suggestedNextSteps)
-                            .map(item =>
-                                `<li>${escapeHTML(item)}</li>`
-                            )
-                            .join("")
-                    }
-                </ul>
+            ${
+                tasks.length
+                    ? `
 
-            </div>
+                        <div class="why-fit">
 
-            <div class="card-actions">
+                            <strong>
+                                First actions
+                            </strong>
+
+
+                            <ul>
+
+                                ${
+                                    tasks
+                                        .slice(
+                                            0,
+                                            6
+                                        )
+                                        .map(
+                                            task => `
+
+                                                <li>
+
+                                                    <b>
+                                                        ${escapeHTML(
+                                                            task.title ||
+                                                            "Task"
+                                                        )}
+                                                    </b>
+
+                                                    —
+                                                    ${escapeHTML(
+                                                        task.description ||
+                                                        ""
+                                                    )}
+
+                                                </li>
+
+                                            `
+                                        )
+                                        .join("")
+                                }
+
+                            </ul>
+
+                        </div>
+
+                    `
+                    : ""
+            }
+
+
+            <!-- TOOLS -->
+
+            ${
+                tools.length
+                    ? `
+
+                        <div class="why-fit">
+
+                            <strong>
+                                Key tools
+                            </strong>
+
+
+                            <ul>
+
+                                ${
+                                    tools
+                                        .slice(
+                                            0,
+                                            6
+                                        )
+                                        .map(
+                                            tool => `
+
+                                                <li>
+
+                                                    <b>
+                                                        ${escapeHTML(
+                                                            tool.name ||
+                                                            tool.title ||
+                                                            "Tool"
+                                                        )}
+                                                    </b>
+
+                                                    —
+                                                    ${escapeHTML(
+                                                        tool.whyNeeded ||
+                                                        tool.description ||
+                                                        ""
+                                                    )}
+
+                                                </li>
+
+                                            `
+                                        )
+                                        .join("")
+                                }
+
+                            </ul>
+
+                        </div>
+
+                    `
+                    : ""
+            }
+
+
+            <div
+                class="card-actions"
+            >
 
                 <button
                     class="button primary"
                     data-action="build-business"
-                    data-id="${escapeAttribute(opportunity.opportunityKey)}"
+                    data-id="${escapeAttribute(
+                        key
+                    )}"
                 >
-                    Build This Business →
+                    Build This Project →
+
                 </button>
+
 
                 <button
                     class="button secondary"
                     data-action="save-opportunity"
-                    data-id="${escapeAttribute(opportunity.opportunityKey)}"
+                    data-id="${escapeAttribute(
+                        key
+                    )}"
                 >
                     Save
+
                 </button>
 
             </div>
 
         </div>
+
     `;
 
-    document.body.appendChild(modal);
+
+    document.body.appendChild(
+        modal
+    );
+
+
+    refreshIcons();
 }
+
 
 function closeOpportunityModal() {
 
-    $("#opportunityModal")?.remove();
+    $("#opportunityModal")
+        ?.remove();
 }
 
 
 /* =========================================================
-   BUILD BUSINESS
+   BUILD PROJECT WORKSPACE
 ========================================================= */
 
-async function buildBusiness(key) {
+/**
+ * Convert the generated project analysis into the
+ * persistent workspace used by Business Builder.
+ *
+ * We deliberately reuse the existing `businesses`,
+ * `checklists` and `checklist_items` tables.
+ */
+async function buildBusiness(
+    key
+) {
+
+    if (!state.user) {
+
+        openAuth(
+            "login"
+        );
+
+        return;
+    }
+
 
     const opportunity =
-        getOpportunity(key);
+        getOpportunity(
+            key
+        );
 
-    if (!opportunity) return;
+
+    if (!opportunity) {
+
+        notify(
+            "Project data is unavailable.",
+            "error"
+        );
+
+        return;
+    }
+
 
     closeOpportunityModal();
 
+
+    const analysis =
+        opportunity.analysis ||
+        state.projectAnalysis;
+
+
+    if (!analysis) {
+
+        notify(
+            "Project blueprint is unavailable.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    const project =
+        analysis.project ||
+        opportunity.project ||
+        {};
+
+
+    /*
+     * Avoid creating duplicate workspaces
+     * for the same analyzed project.
+     */
     const existing =
         state.businesses.find(
             business =>
-                business.source_opportunity_id ===
-                opportunity.opportunityKey
+                String(
+                    business.source_opportunity_id
+                ) ===
+                String(key)
         );
+
 
     if (existing) {
 
         state.currentBusinessId =
             existing.id;
 
-        showPage("businesses");
+        showPage(
+            "businesses"
+        );
 
-        renderWorkspace(existing.id);
+        renderWorkspace(
+            existing.id
+        );
+
 
         notify(
             "Opening your existing workspace.",
             "success"
         );
 
+
         return;
     }
 
-    const button =
-        $(`[data-action="build-business"][data-id="${CSS.escape(key)}"]`);
 
-    if (button) {
-        setButtonLoading(
-            button,
-            true,
-            "Building..."
+    const button =
+        document.querySelector(
+            `[data-action="build-business"][data-id="${CSS.escape(key)}"]`
         );
-    }
+
+
+    setButtonLoading(
+        button,
+        true,
+        "Building workspace..."
+    );
+
 
     try {
 
-        const result =
-            await aiRequest(
-                "build_plan",
-                {
-                    profile:
-                        getDiscoverProfile(),
+        /*
+         * Store the complete AI-generated project model
+         * inside business_data.
+         */
+        const businessData = {
 
-                    opportunity
-                }
-            );
+            version:
+                2,
 
-        const {
-            business,
-            tasks,
-            milestones,
-            resources
-        } =
-            result.plan;
+            project:
+                project,
 
-        let createdBusiness;
+            vision:
+                analysis.vision ||
+                {},
 
-        const insertResult =
+            blueprint:
+                analysis.blueprint ||
+                {},
+
+            blueprintStages:
+                asArray(
+                    analysis.blueprintStages
+                ),
+
+            tools:
+                asArray(
+                    analysis.tools
+                ),
+
+            resources:
+                asArray(
+                    analysis.resources
+                ),
+
+            milestones:
+                asArray(
+                    analysis.milestones
+                ),
+
+            nextBestAction:
+                analysis.nextBestAction ||
+                {},
+
+            memory: {
+
+                updates:
+                    [],
+
+                completedEvidence:
+                    [],
+
+                decisions:
+                    [],
+
+                blockers:
+                    [],
+
+                skippedTasks:
+                    [],
+
+                lastUpdatedAt:
+                    new Date()
+                        .toISOString()
+
+            },
+
+            notes:
+                ""
+
+        };
+
+
+        /*
+         * Create the project.
+         */
+        const businessInsert =
             await supabaseClient
                 .from("businesses")
                 .insert({
+
                     user_id:
                         state.user.id,
 
                     source_opportunity_id:
-                        opportunity.opportunityKey,
+                        key,
 
                     name:
-                        business.name,
+                        project.name ||
+                        "My Project",
 
                     description:
-                        business.description,
+                        project.description ||
+                        "",
 
                     status:
                         "planning",
 
-                    business_data: {
-                        goal:
-                            business.goal,
+                    business_data:
+                        businessData
 
-                        current_stage:
-                            business.currentStage,
-
-                        notes:
-                            "",
-
-                        milestones:
-                            milestones || [],
-
-                        resources:
-                            resources || [],
-
-                        opportunity:
-                            opportunity
-                    }
                 })
                 .select()
                 .single();
 
-        if (insertResult.error) {
 
-            if (
-                insertResult.error.code ===
-                "23505"
-            ) {
+        if (
+            businessInsert.error
+        ) {
 
-                const existingResult =
-                    await supabaseClient
-                        .from("businesses")
-                        .select("*")
-                        .eq(
-                            "user_id",
-                            state.user.id
-                        )
-                        .eq(
-                            "source_opportunity_id",
-                            opportunity.opportunityKey
-                        )
-                        .single();
-
-                if (existingResult.error)
-                    throw existingResult.error;
-
-                createdBusiness =
-                    existingResult.data;
-
-            } else {
-
-                throw insertResult.error;
-            }
-
-        } else {
-
-            createdBusiness =
-                insertResult.data;
+            throw businessInsert.error;
         }
 
-        const checklistResult =
+
+        const business =
+            businessInsert.data;
+
+
+        /*
+         * Create the project's checklist.
+         */
+        const checklistInsert =
             await supabaseClient
                 .from("checklists")
                 .insert({
+
                     user_id:
                         state.user.id,
 
                     business_id:
                         String(
-                            createdBusiness.id
+                            business.id
                         ),
 
                     title:
-                        `${createdBusiness.name} Development Plan`,
+                        `${business.name} Development Plan`,
 
                     description:
-                        "Action plan for building this business."
+                        "Adaptive project plan generated specifically for this project."
+
                 })
                 .select()
                 .single();
 
-        let checklist =
-            checklistResult.data;
 
         if (
-            checklistResult.error &&
-            checklistResult.error.code ===
-                "23505"
+            checklistInsert.error
         ) {
 
-            const existingChecklist =
-                await supabaseClient
-                    .from("checklists")
-                    .select("*")
-                    .eq(
-                        "user_id",
-                        state.user.id
-                    )
-                    .eq(
-                        "business_id",
-                        String(
-                            createdBusiness.id
-                        )
-                    )
-                    .single();
-
-            if (existingChecklist.error)
-                throw existingChecklist.error;
-
-            checklist =
-                existingChecklist.data;
-
-        } else if (checklistResult.error) {
-
-            throw checklistResult.error;
+            throw checklistInsert.error;
         }
 
 
+        const checklist =
+            checklistInsert.data;
+
+
+        /*
+         * Convert generated tasks into persistent checklist items.
+         */
+        const tasks =
+            asArray(
+                analysis.tasks
+            );
+
+
+        const taskRows =
+            tasks.map(
+                (
+                    task,
+                    index
+                ) => ({
+
+                    checklist_id:
+                        checklist.id,
+
+                    title:
+                        task.title ||
+                        `Task ${index + 1}`,
+
+                    description:
+                        task.description ||
+                        "",
+
+                    position:
+                        index,
+
+                    completed:
+                        false,
+
+                    stage:
+                        task.stage ||
+                        "Current",
+
+                    priority:
+                        task.priority ||
+                        "medium",
+
+                    status:
+                        "todo",
+
+                    estimated_minutes:
+                        Math.max(
+                            5,
+                            Math.round(
+                                asNumber(
+                                    task.estimatedMinutes,
+                                    30
+                                )
+                            )
+                        ),
+
+                    resources:
+                        asArray(
+                            task.resources
+                        ),
+
+                    notes:
+                        "",
+
+                    dependency_item_id:
+                        null
+
+                })
+            );
+
+
         if (
-            !createdBusiness.checklist
-                ?.checklist_items?.length
+            taskRows.length
         ) {
 
-            const itemRows =
-                array(tasks).map(
-                    (task, index) => ({
-                        checklist_id:
-                            checklist.id,
+            const taskInsert =
+                await supabaseClient
+                    .from(
+                        "checklist_items"
+                    )
+                    .insert(
+                        taskRows
+                    );
 
-                        title:
-                            task.title,
 
-                        description:
-                            task.description,
+            if (
+                taskInsert.error
+            ) {
 
-                        position:
-                            index,
-
-                        completed:
-                            false,
-
-                        stage:
-                            task.stage,
-
-                        priority:
-                            task.priority,
-
-                        status:
-                            "todo",
-
-                        estimated_minutes:
-                            task.estimatedMinutes,
-
-                        resources:
-                            task.resources || [],
-
-                        notes:
-                            "",
-
-                        dependency_item_id:
-                            null
-                    })
-                );
-
-            if (itemRows.length) {
-
-                const itemsResult =
-                    await supabaseClient
-                        .from("checklist_items")
-                        .insert(itemRows);
-
-                if (itemsResult.error)
-                    throw itemsResult.error;
+                throw taskInsert.error;
             }
         }
 
+
+        /*
+         * Refresh all persistent data.
+         */
         await loadUserData();
 
-        const loaded =
-            state.businesses.find(
-                businessItem =>
-                    businessItem.id ===
-                    createdBusiness.id
-            );
 
         state.currentBusinessId =
-            createdBusiness.id;
+            business.id;
 
-        showPage("businesses");
+
+        showPage(
+            "businesses"
+        );
+
 
         renderWorkspace(
-            loaded?.id ||
-            createdBusiness.id
+            business.id
         );
 
+
         notify(
-            "Your business workspace is ready.",
+            "Your adaptive project workspace is ready.",
             "success"
         );
+
 
     } catch (error) {
 
         console.error(
-            "Build business error:",
+            "Build project error:",
             error
         );
 
+
         notify(
-            friendlyError(error),
+            friendlyError(
+                error
+            ),
             "error"
         );
 
+
     } finally {
 
-        if (button) {
-            setButtonLoading(
-                button,
-                false,
-                "Build This Business →"
-            );
-        }
+        setButtonLoading(
+            button,
+            false,
+            "Build This Project →"
+        );
     }
 }
 
 
 /* =========================================================
-   BUSINESS PAGE
+   END OF CHUNK 2
 ========================================================= */
-
-function renderBusinessesPage() {
-
-    if (state.currentBusinessId) {
-
-        const exists =
-            state.businesses.find(
-                item =>
-                    item.id ===
-                    state.currentBusinessId
-            );
-
-        if (exists) {
-            renderWorkspace(
-                state.currentBusinessId
-            );
-            return;
-        }
-    }
-
-    const container =
-        $("#businessesContent");
-
-    if (!container) return;
-
-    container.innerHTML = `
-        <div class="page-header">
-            <p class="eyebrow">YOUR WORKSPACE</p>
-            <h2>My Businesses</h2>
-            <p>
-                Everything you decide to build lives here.
-            </p>
-        </div>
-
-        ${
-            state.businesses.length
-                ? `
-                    <div class="business-grid">
-                        ${state.businesses.map(
-                            business => renderBusinessCard(
-                                business
-                            )
-                        ).join("")}
-                    </div>
-                `
-                : `
-                    <div class="empty-state panel">
-                        <div class="empty-state-icon">◈</div>
-                        <h3>No businesses yet</h3>
-                        <p>
-                            Find an opportunity and build your first
-                            business workspace.
-                        </p>
-
-                        <div style="margin-top:20px;">
-                            <button
-                                class="button primary"
-                                data-action="start-building"
-                            >
-                                Discover Opportunities →
-                            </button>
-                        </div>
-                    </div>
-                `
-        }
-    `;
-}
-
-function renderBusinessCard(business) {
-
-    const progress =
-        businessProgress(business);
-
-    return `
-        <article class="business-card">
-
-            <span class="business-status">
-                ${escapeHTML(
-                    business.status || "planning"
-                )}
-            </span>
-
-            <h3>
-                ${escapeHTML(business.name)}
-            </h3>
-
-            <p>
-                ${escapeHTML(
-                    business.description ||
-                    "Business workspace"
-                )}
-            </p>
-
-            <div style="margin-top:16px;">
-                <div style="
-                    display:flex;
-                    justify-content:space-between;
-                    color:var(--muted);
-                    font-size:11px;
-                    margin-bottom:6px;
-                ">
-                    <span>Progress</span>
-                    <strong style="color:#fff;">
-                        ${progress}%
-                    </strong>
-                </div>
-
-                <div class="progress-track">
-                    <span style="width:${progress}%"></span>
-                </div>
-            </div>
-
-            <div class="card-actions">
-
-                <button
-                    class="button primary"
-                    data-action="open-workspace"
-                    data-id="${escapeAttribute(business.id)}"
-                >
-                    Open Workspace →
-                </button>
-
-            </div>
-
-        </article>
-    `;
-}
-
-
 /* =========================================================
    WORKSPACE
 ========================================================= */
-
-function businessProgress(business) {
-
-    const items =
-        array(
-            business.checklist?.checklist_items
-        );
-
-    if (!items.length)
-        return 0;
-
-    const completed =
-        items.filter(
-            item => item.completed
-        ).length;
-
-    return Math.round(
-        completed /
-        items.length *
-        100
-    );
-}
 
 function getCurrentBusiness() {
 
@@ -2648,58 +4418,439 @@ function getCurrentBusiness() {
     );
 }
 
-function renderWorkspace(id) {
 
-    state.currentBusinessId =
-        id;
+function businessProgress(
+    business
+) {
 
-    const business =
-        getCurrentBusiness();
+    const items =
+        asArray(
+            business?.checklist?.checklist_items
+        );
 
-    if (!business) {
-        renderBusinessesPage();
-        return;
+
+    if (!items.length) {
+        return 0;
     }
+
+
+    const completed =
+        items.filter(
+            item =>
+                item.completed
+        ).length;
+
+
+    return Math.round(
+        completed /
+        items.length *
+        100
+    );
+}
+
+
+function getNextTask(
+    business
+) {
+
+    return asArray(
+        business?.checklist?.checklist_items
+    )
+        .sort(
+            (a, b) =>
+                asNumber(a.position) -
+                asNumber(b.position)
+        )
+        .find(
+            item =>
+                !item.completed &&
+                item.status !== "skipped"
+        ) || null;
+}
+
+
+/* =========================================================
+   BUSINESSES PAGE
+========================================================= */
+
+function renderBusinessesPage() {
 
     const container =
         $("#businessesContent");
 
-    if (!container) return;
 
-    const items =
-        array(
-            business.checklist?.checklist_items
-        ).sort(
-            (a,b) =>
-                number(a.position) -
-                number(b.position)
+    if (!container) {
+        return;
+    }
+
+
+    /*
+     * If a workspace is already selected,
+     * show the workspace instead of the list.
+     */
+    if (
+        state.currentBusinessId &&
+        getCurrentBusiness()
+    ) {
+
+        renderWorkspace(
+            state.currentBusinessId
         );
+
+        return;
+    }
+
+
+    container.innerHTML = `
+
+        <div class="page-header">
+
+            <p class="eyebrow">
+                WORKSPACE HUB
+            </p>
+
+            <h2>
+                My Projects
+            </h2>
+
+            <p>
+                Every project gets its own workflow,
+                memory, tasks and next move.
+            </p>
+
+        </div>
+
+
+        ${
+            state.businesses.length
+
+                ? `
+
+                    <div class="business-grid">
+
+                        ${
+                            state.businesses
+                                .map(
+                                    renderBusinessCard
+                                )
+                                .join("")
+                        }
+
+                    </div>
+
+                `
+
+                : `
+
+                    <div
+                        class="empty-state panel"
+                    >
+
+                        <div class="empty-state-icon">
+                            ◈
+                        </div>
+
+                        <h3>
+                            No projects yet
+                        </h3>
+
+                        <p>
+                            Start with what you want to build.
+                            Business Builder will create the
+                            right system around it.
+                        </p>
+
+
+                        <div
+                            style="margin-top:20px;"
+                        >
+
+                            <button
+                                class="button primary"
+                                data-action="start-building"
+                            >
+                                Start Building →
+
+                            </button>
+
+                        </div>
+
+                    </div>
+
+                `
+        }
+
+    `;
+}
+
+
+function renderBusinessCard(
+    business
+) {
 
     const progress =
         businessProgress(
             business
         );
 
-    const incomplete =
-        items.filter(
-            task =>
-                !task.completed
-        );
 
-    const nextTask =
-        incomplete[0] || null;
+    const project =
+        business.business_data
+            ?.project ||
+        {};
+
+
+    return `
+
+        <article
+            class="business-card"
+        >
+
+            <span class="business-status">
+
+                ${escapeHTML(
+                    business.status ||
+                    "planning"
+                )}
+
+            </span>
+
+
+            <h3>
+
+                ${escapeHTML(
+                    business.name
+                )}
+
+            </h3>
+
+
+            <p>
+
+                ${escapeHTML(
+                    business.description ||
+                    "Project workspace"
+                )}
+
+            </p>
+
+
+            ${
+                project.type
+
+                    ? `
+
+                        <div class="tags">
+
+                            <span>
+                                ${escapeHTML(
+                                    formatProjectType(
+                                        project.type
+                                    )
+                                )}
+                            </span>
+
+                            ${
+                                project.stage
+
+                                    ? `
+
+                                        <span>
+                                            ${escapeHTML(
+                                                project.stage
+                                            )}
+                                        </span>
+
+                                    `
+
+                                    : ""
+                            }
+
+                        </div>
+
+                    `
+
+                    : ""
+            }
+
+
+            <div
+                style="margin-top:16px;"
+            >
+
+                <div
+                    style="
+                        display:flex;
+                        justify-content:space-between;
+                        color:var(--muted);
+                        font-size:11px;
+                        margin-bottom:6px;
+                    "
+                >
+
+                    <span>
+                        Progress
+                    </span>
+
+                    <strong
+                        style="color:#fff;"
+                    >
+                        ${progress}%
+                    </strong>
+
+                </div>
+
+
+                <div class="progress-track">
+
+                    <span
+                        style="
+                            width:${progress}%;
+                        "
+                    ></span>
+
+                </div>
+
+            </div>
+
+
+            <div
+                class="card-actions"
+            >
+
+                <button
+                    class="button primary"
+                    data-action="open-workspace"
+                    data-id="${escapeAttribute(
+                        business.id
+                    )}"
+                >
+                    Open Workspace →
+
+                </button>
+
+            </div>
+
+        </article>
+
+    `;
+}
+
+
+/* =========================================================
+   WORKSPACE RENDERING
+========================================================= */
+
+function renderWorkspace(
+    businessId
+) {
+
+    state.currentBusinessId =
+        businessId;
+
+
+    const business =
+        getCurrentBusiness();
+
+
+    const container =
+        $("#businessesContent");
+
+
+    if (
+        !business ||
+        !container
+    ) {
+
+        renderBusinessesPage();
+
+        return;
+    }
+
 
     const data =
-        business.business_data || {};
+        business.business_data ||
+        {};
+
+
+    const project =
+        data.project ||
+        {};
+
+
+    const blueprint =
+        data.blueprint ||
+        {};
+
+
+    const memory =
+        data.memory ||
+        {};
+
+
+    const tasks =
+        asArray(
+            business
+                .checklist
+                ?.checklist_items
+        )
+            .sort(
+                (a, b) =>
+                    asNumber(a.position) -
+                    asNumber(b.position)
+            );
+
 
     const milestones =
-        array(data.milestones);
+        asArray(
+            data.milestones
+        );
+
+
+    const stages =
+        asArray(
+            data.blueprintStages
+        );
+
+
+    const tools =
+        asArray(
+            data.tools
+        );
+
 
     const resources =
-        array(data.resources);
+        asArray(
+            data.resources
+        );
+
+
+    const progress =
+        businessProgress(
+            business
+        );
+
+
+    const nextTask =
+        getNextTask(
+            business
+        );
+
+
+    const nextBestAction =
+        data.nextBestAction ||
+        {};
+
 
     container.innerHTML = `
-        <div class="workspace-header">
+
+        <!-- =================================================
+             WORKSPACE HEADER
+        ================================================= -->
+
+        <div
+            class="workspace-header"
+        >
 
             <div>
 
@@ -2707,230 +4858,720 @@ function renderWorkspace(id) {
                     class="button secondary small"
                     data-action="back-businesses"
                 >
-                    ← My Businesses
+                    ← My Projects
                 </button>
 
-                <p class="eyebrow" style="margin-top:18px;">
-                    BUSINESS WORKSPACE
+
+                <p
+                    class="eyebrow"
+                    style="margin-top:18px;"
+                >
+                    ADAPTIVE PROJECT WORKSPACE
                 </p>
 
+
                 <h2>
-                    ${escapeHTML(business.name)}
+                    ${escapeHTML(
+                        business.name
+                    )}
                 </h2>
+
 
                 <p>
                     ${escapeHTML(
-                        business.description || ""
+                        business.description ||
+                        ""
                     )}
                 </p>
 
+
+                <div
+                    class="workspace-meta-row"
+                >
+
+                    ${
+                        project.type
+
+                            ? `
+
+                                <span
+                                    class="meta-pill"
+                                >
+                                    ${escapeHTML(
+                                        formatProjectType(
+                                            project.type
+                                        )
+                                    )}
+                                </span>
+
+                            `
+
+                            : ""
+                    }
+
+
+                    ${
+                        project.stage
+
+                            ? `
+
+                                <span
+                                    class="meta-pill"
+                                >
+                                    ${escapeHTML(
+                                        project.stage
+                                    )}
+                                </span>
+
+                            `
+
+                            : ""
+                    }
+
+
+                    ${
+                        project.platform
+
+                            ? `
+
+                                <span
+                                    class="meta-pill"
+                                >
+                                    ${escapeHTML(
+                                        project.platform
+                                    )}
+                                </span>
+
+                            `
+
+                            : ""
+                    }
+
+                </div>
+
             </div>
+
 
             <div
                 class="workspace-progress"
-                style="--progress:${progress * 3.6}deg;"
+                style="
+                    --progress:${progress * 3.6}deg;
+                "
             >
-                <div class="workspace-progress-content">
-                    <strong>${progress}%</strong>
-                    <span>complete</span>
+
+                <div
+                    class="workspace-progress-content"
+                >
+
+                    <strong>
+                        ${progress}%
+                    </strong>
+
+                    <span>
+                        complete
+                    </span>
+
                 </div>
+
             </div>
 
         </div>
 
 
-        <div class="workspace-grid">
+        <!-- =================================================
+             OVERVIEW
+        ================================================= -->
+
+        <div
+            class="workspace-overview"
+        >
+
+            <!-- NEXT ACTION -->
 
             <section class="panel">
 
                 <div class="section-title">
-                    <span>✓</span>
-                    <strong>Development Plan</strong>
-                    <span class="section-count">
-                        ${items.length} tasks
+
+                    <span>
+                        ⚡
                     </span>
+
+                    <strong>
+                        Next Best Action
+                    </strong>
+
                 </div>
 
-                ${
-                    items.length
-                        ? `
-                            <div class="task-list">
-                                ${items.map(
-                                    task =>
-                                        renderTask(
-                                            task
-                                        )
-                                ).join("")}
-                            </div>
-                        `
-                        : `
-                            <div class="empty-state">
-                                <div class="empty-state-icon">✓</div>
-                                <h3>No tasks yet</h3>
+
+                <div class="next-best">
+
+                    <div class="label">
+                        HIGHEST LEVERAGE MOVE
+                    </div>
+
+
+                    <h3>
+                        ${escapeHTML(
+                            nextBestAction.title ||
+                            nextTask?.title ||
+                            "No next action yet"
+                        )}
+                    </h3>
+
+
+                    <p>
+                        ${escapeHTML(
+                            nextBestAction.why ||
+                            nextTask?.description ||
+                            "Business Builder will determine the next useful action from the current project state."
+                        )}
+                    </p>
+
+
+                    ${
+                        nextBestAction.successLooksLike
+
+                            ? `
+
                                 <p>
-                                    This workspace doesn't have tasks yet.
-                                </p>
-                            </div>
-                        `
-                }
-
-            </section>
-
-
-            <section class="panel">
-
-                <div class="section-title">
-                    <span>→</span>
-                    <strong>Your Next Move</strong>
-                </div>
-
-                ${
-                    nextTask
-                        ? `
-                            <div class="next-action">
-
-                                <div class="next-action-icon">
-                                    →
-                                </div>
-
-                                <div>
 
                                     <strong>
-                                        ${escapeHTML(
-                                            nextTask.title
-                                        )}
+                                        Success looks like:
                                     </strong>
 
-                                    <p>
-                                        ${
-                                            escapeHTML(
-                                                nextTask.description ||
-                                                "Complete this task before moving to later stages."
-                                            )
-                                        }
-                                    </p>
+                                    ${escapeHTML(
+                                        nextBestAction
+                                            .successLooksLike
+                                    )}
 
-                                    ${
-                                        nextTask.priority
-                                            ? `
-                                                <div class="task-meta">
-                                                    <span>
-                                                        ${escapeHTML(
-                                                            nextTask.priority
-                                                        )}
-                                                    </span>
-                                                </div>
-                                            `
-                                            : ""
-                                    }
+                                </p>
 
-                                </div>
+                            `
 
-                            </div>
-                        `
-                        : `
-                            <div class="next-action">
-                                <div class="next-action-icon">✓</div>
-                                <div>
-                                    <strong>Great work.</strong>
-                                    <p>
-                                        You've completed every current task.
-                                        Review the business and decide what
-                                        should be improved next.
-                                    </p>
-                                </div>
-                            </div>
-                        `
-                }
+                            : ""
+                    }
 
-
-                <div style="margin-top:15px;">
-                    <button
-                        class="button secondary full"
-                        data-action="workspace-problem"
-                    >
-                        Ask AI What To Do Next →
-                    </button>
                 </div>
+
+
+                <button
+                    class="button secondary full"
+                    style="margin-top:12px;"
+                    data-action="workspace-problem"
+                >
+                    Ask AI What To Do Next →
+
+                </button>
 
             </section>
 
 
+            <!-- PROJECT MEMORY -->
+
             <section class="panel">
 
                 <div class="section-title">
-                    <span>✎</span>
-                    <strong>Notes</strong>
+
+                    <span>
+                        🧠
+                    </span>
+
+                    <strong>
+                        Workspace Memory
+                    </strong>
+
                 </div>
 
-                <textarea
-                    id="workspaceNotes"
-                    class="note-area"
-                    placeholder="Customer research, pricing ideas, experiments, observations..."
-                >${escapeHTML(
-                    data.notes || ""
-                )}</textarea>
 
-                <div style="margin-top:10px;">
-                    <button
-                        class="button primary"
-                        data-action="save-notes"
-                    >
-                        Save Notes
-                    </button>
+                <div
+                    class="insight-grid"
+                >
+
+                    <div class="insight-card">
+
+                        <span>
+                            Updates
+                        </span>
+
+                        <strong>
+                            ${asArray(
+                                memory.updates
+                            ).length}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Evidence
+                        </span>
+
+                        <strong>
+                            ${asArray(
+                                memory.completedEvidence
+                            ).length}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Decisions
+                        </span>
+
+                        <strong>
+                            ${asArray(
+                                memory.decisions
+                            ).length}
+                        </strong>
+
+                    </div>
+
                 </div>
+
+
+                <p
+                    class="muted"
+                    style="
+                        margin-top:12px;
+                        font-size:11px;
+                    "
+                >
+                    Business Builder keeps useful context
+                    so future AI requests know what has
+                    already happened.
+                </p>
 
             </section>
 
         </div>
 
 
-        <div class="workspace-two-column">
+        <!-- =================================================
+             PLAN + STAGES
+        ================================================= -->
+
+        <div
+            class="workspace-grid"
+        >
+
+            <!-- TASKS -->
 
             <section class="panel">
 
                 <div class="section-title">
-                    <span>◉</span>
-                    <strong>Milestones</strong>
+
+                    <span>
+                        ✓
+                    </span>
+
+                    <strong>
+                        Development Plan
+                    </strong>
+
+                    <span
+                        class="section-count"
+                    >
+                        ${tasks.length} tasks
+                    </span>
+
                 </div>
+
+
+                ${
+                    tasks.length
+
+                        ? `
+
+                            <div class="task-list">
+
+                                ${
+                                    tasks
+                                        .map(
+                                            renderTask
+                                        )
+                                        .join("")
+                                }
+
+                            </div>
+
+                        `
+
+                        : `
+
+                            <div class="empty-state">
+
+                                <div
+                                    class="empty-state-icon"
+                                >
+                                    ✓
+                                </div>
+
+                                <h3>
+                                    No tasks yet
+                                </h3>
+
+                                <p>
+                                    Business Builder will
+                                    add actions as the project
+                                    becomes clearer.
+                                </p>
+
+                            </div>
+
+                        `
+                }
+
+            </section>
+
+
+            <!-- STAGES -->
+
+            <section class="panel">
+
+                <div class="section-title">
+
+                    <span>
+                        →
+                    </span>
+
+                    <strong>
+                        Development Path
+                    </strong>
+
+                </div>
+
+
+                ${
+                    stages.length
+
+                        ? `
+
+                            <div
+                                class="stage-timeline"
+                            >
+
+                                ${
+                                    stages
+                                        .map(
+                                            (
+                                                stage,
+                                                index
+                                            ) => `
+
+                                                <div
+                                                    class="stage-item"
+                                                >
+
+                                                    <small>
+                                                        ${
+                                                            Number(
+                                                                stage.order ??
+                                                                index
+                                                            ) + 1
+                                                        }
+                                                    </small>
+
+
+                                                    <strong>
+                                                        ${escapeHTML(
+                                                            stage.title ||
+                                                            stage.name ||
+                                                            "Stage"
+                                                        )}
+                                                    </strong>
+
+
+                                                    <span>
+                                                        ${escapeHTML(
+                                                            stage.purpose ||
+                                                            ""
+                                                        )}
+                                                    </span>
+
+                                                </div>
+
+                                            `
+                                        )
+                                        .join("")
+                                }
+
+                            </div>
+
+                        `
+
+                        : `
+
+                            <p class="muted">
+                                No custom stages yet.
+                            </p>
+
+                        `
+                }
+
+            </section>
+
+        </div>
+
+
+        <!-- =================================================
+             MILESTONES + TOOLS
+        ================================================= -->
+
+        <div
+            class="workspace-two-column"
+        >
+
+            <!-- MILESTONES -->
+
+            <section class="panel">
+
+                <div class="section-title">
+
+                    <span>
+                        ◉
+                    </span>
+
+                    <strong>
+                        Milestones
+                    </strong>
+
+                </div>
+
 
                 ${
                     milestones.length
-                        ? `
-                            <div class="milestone-list">
-                                ${milestones.map(
-                                    (milestone, index) => `
-                                        <label
-                                            class="milestone ${
-                                                milestone.completed
-                                                    ? "done"
-                                                    : ""
-                                            }"
-                                        >
-                                            <input
-                                                type="checkbox"
-                                                data-milestone-index="${index}"
-                                                ${
-                                                    milestone.completed
-                                                        ? "checked"
-                                                        : ""
-                                                }
-                                            >
 
-                                            <span>
-                                                ${escapeHTML(
-                                                    milestone.title || milestone.name || ""
-                                                )}
-                                            </span>
-                                        </label>
-                                    `
-                                ).join("")}
+                        ? `
+
+                            <div
+                                class="milestone-list"
+                            >
+
+                                ${
+                                    milestones
+                                        .map(
+                                            (
+                                                milestone,
+                                                index
+                                            ) => `
+
+                                                <label
+                                                    class="milestone ${
+                                                        milestone.completed
+                                                            ? "done"
+                                                            : ""
+                                                    }"
+                                                >
+
+                                                    <input
+                                                        type="checkbox"
+                                                        data-milestone-index="${index}"
+                                                        ${
+                                                            milestone.completed
+                                                                ? "checked"
+                                                                : ""
+                                                        }
+                                                    >
+
+
+                                                    <span>
+                                                        ${escapeHTML(
+                                                            milestone.title ||
+                                                            milestone.name ||
+                                                            ""
+                                                        )}
+                                                    </span>
+
+                                                </label>
+
+                                            `
+                                        )
+                                        .join("")
+                                }
+
                             </div>
+
                         `
+
                         : `
+
                             <p class="muted">
-                                No milestones have been added yet.
+                                No milestones generated yet.
                             </p>
+
+                        `
+                }
+
+            </section>
+
+
+            <!-- TOOLS -->
+
+            <section class="panel">
+
+                <div class="section-title">
+
+                    <span>
+                        🛠
+                    </span>
+
+                    <strong>
+                        Project Tools
+                    </strong>
+
+                </div>
+
+
+                ${
+                    tools.length
+
+                        ? `
+
+                            <div
+                                class="tool-preview-grid"
+                            >
+
+                                ${
+                                    tools
+                                        .map(
+                                            tool => `
+
+                                                <div
+                                                    class="tool-preview"
+                                                >
+
+                                                    <strong>
+                                                        ${escapeHTML(
+                                                            tool.name ||
+                                                            tool.title ||
+                                                            "Tool"
+                                                        )}
+                                                    </strong>
+
+
+                                                    <span>
+                                                        ${escapeHTML(
+                                                            tool.description ||
+                                                            tool.whyNeeded ||
+                                                            ""
+                                                        )}
+                                                    </span>
+
+
+                                                    ${
+                                                        tool.cost
+
+                                                            ? `
+
+                                                                <small>
+                                                                    ${escapeHTML(
+                                                                        tool.cost
+                                                                    )}
+                                                                </small>
+
+                                                            `
+
+                                                            : ""
+                                                    }
+
+
+                                                    ${
+                                                        tool.taskTitle
+
+                                                            ? `
+
+                                                                <small>
+                                                                    For:
+                                                                    ${escapeHTML(
+                                                                        tool.taskTitle
+                                                                    )}
+                                                                </small>
+
+                                                            `
+
+                                                            : ""
+                                                    }
+
+                                                </div>
+
+                                            `
+                                        )
+                                        .join("")
+                                }
+
+                            </div>
+
+                        `
+
+                        : `
+
+                            <p class="muted">
+                                No tools generated yet.
+                            </p>
+
+                        `
+                }
+
+            </section>
+
+        </div>
+
+
+        <!-- =================================================
+             RESOURCES + BLUEPRINT
+        ================================================= -->
+
+        <div
+            class="workspace-two-column"
+        >
+
+            <section class="panel">
+
+                <div class="section-title">
+
+                    <span>
+                        ↗
+                    </span>
+
+                    <strong>
+                        Resources
+                    </strong>
+
+                </div>
+
+
+                ${
+                    resources.length
+
+                        ? `
+
+                            <div
+                                class="resource-list"
+                            >
+
+                                ${
+                                    resources
+                                        .map(
+                                            renderResource
+                                        )
+                                        .join("")
+                                }
+
+                            </div>
+
+                        `
+
+                        : `
+
+                            <p class="muted">
+                                No external resources generated yet.
+                            </p>
+
                         `
                 }
 
@@ -2940,100 +5581,268 @@ function renderWorkspace(id) {
             <section class="panel">
 
                 <div class="section-title">
-                    <span>↗</span>
-                    <strong>Resources</strong>
+
+                    <span>
+                        ✦
+                    </span>
+
+                    <strong>
+                        Blueprint
+                    </strong>
+
                 </div>
 
-                ${
-                    resources.length
-                        ? `
-                            <div class="resource-list">
-                                ${resources.map(
-                                    resource => renderResource(
-                                        resource
-                                    )
-                                ).join("")}
-                            </div>
-                        `
-                        : `
-                            <p class="muted">
-                                No external resources were generated.
-                            </p>
-                        `
-                }
+
+                <div
+                    class="insight-grid"
+                >
+
+                    <div class="insight-card">
+
+                        <span>
+                            Model
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                blueprint.model ||
+                                "To be defined"
+                            )}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Core offer
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                blueprint.coreOffer ||
+                                "To be defined"
+                            )}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Revenue
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                blueprint.revenueModel ||
+                                "Not decided"
+                            )}
+                        </strong>
+
+                    </div>
+
+
+                    <div class="insight-card">
+
+                        <span>
+                            Competition
+                        </span>
+
+                        <strong>
+                            ${escapeHTML(
+                                blueprint.competition ||
+                                "Research required"
+                            )}
+                        </strong>
+
+                    </div>
+
+                </div>
 
             </section>
 
         </div>
 
 
-        <section class="panel problem-box">
+        <!-- =================================================
+             NOTES
+        ================================================= -->
+
+        <section class="panel">
 
             <div class="section-title">
-                <span>✦</span>
-                <strong>Workspace AI</strong>
+
+                <span>
+                    ✎
+                </span>
+
+                <strong>
+                    Notes
+                </strong>
+
             </div>
 
-            <p class="muted">
-                Ask a specific question about this business and
-                Business Builder will use your current tasks and stage.
-            </p>
 
-            <div class="field" style="margin-top:14px;">
-                <textarea
-                    id="problemInput"
-                    rows="3"
-                    placeholder="Example: I can't get people interested in my idea. What should I do?"
-                ></textarea>
-            </div>
+            <textarea
+                id="workspaceNotes"
+                class="note-area"
+                placeholder="Research, pricing ideas, customer observations, experiments..."
+            >${escapeHTML(
+                data.notes ||
+                ""
+            )}</textarea>
+
 
             <button
-                id="problemButton"
                 class="button primary"
-                data-action="solve-problem"
+                style="margin-top:10px;"
+                data-action="save-notes"
             >
-                Solve Problem →
+                Save Notes
             </button>
 
-            <div id="problemResponse"></div>
+        </section>
+
+
+        <!-- =================================================
+             ADAPTIVE AI
+        ================================================= -->
+
+        <section
+            class="panel problem-box"
+        >
+
+            <div class="section-title">
+
+                <span>
+                    ↻
+                </span>
+
+                <strong>
+                    Keep the Project Updated
+                </strong>
+
+            </div>
+
+
+            <p class="muted">
+
+                Tell Business Builder what actually happened.
+                The AI can compare the new evidence with the
+                existing project instead of starting over.
+
+            </p>
+
+
+            <div
+                class="field"
+                style="margin-top:14px;"
+            >
+
+                <textarea
+                    id="problemInput"
+                    rows="4"
+                    placeholder="Example: I contacted 10 customers and 2 replied. Three said they would use it if matching took less than 5 minutes."
+                ></textarea>
+
+            </div>
+
+
+            <div
+                class="card-actions"
+            >
+
+                <button
+                    id="problemButton"
+                    class="button primary"
+                    data-action="solve-problem"
+                >
+                    Analyze Update →
+
+                </button>
+
+
+                <button
+                    class="button secondary"
+                    data-action="ask-adaptation"
+                >
+                    Adapt My Plan
+
+                </button>
+
+            </div>
+
+
+            <div
+                id="problemResponse"
+            ></div>
 
         </section>
+
     `;
 
-    const milestoneInputs =
-        $$(
-            "[data-milestone-index]",
-            container
-        );
 
-    milestoneInputs.forEach(
+    /*
+     * Milestone listeners.
+     */
+    $$(
+        "[data-milestone-index]",
+        container
+    ).forEach(
         input => {
+
             input.addEventListener(
                 "change",
-                () =>
+                () => {
+
                     toggleMilestone(
                         Number(
-                            input.dataset.milestoneIndex
+                            input.dataset
+                                .milestoneIndex
                         ),
                         input.checked
-                    )
+                    );
+
+                }
             );
         }
     );
+
+
+    refreshIcons();
 }
 
-function renderTask(task) {
+
+/* =========================================================
+   TASK UI
+========================================================= */
+
+function renderTask(
+    task
+) {
 
     return `
-        <label class="task ${
-            task.completed
-                ? "done"
-                : ""
-        }">
+
+        <label
+            class="task ${
+                task.completed
+                    ? "done"
+                    : ""
+            } ${
+                task.status === "skipped"
+                    ? "skipped"
+                    : ""
+            }"
+        >
 
             <input
                 type="checkbox"
-                data-task-id="${escapeAttribute(task.id)}"
+                data-task-id="${escapeAttribute(
+                    task.id
+                )}"
                 ${
                     task.completed
                         ? "checked"
@@ -3041,35 +5850,78 @@ function renderTask(task) {
                 }
             >
 
-            <div class="task-content">
+
+            <div
+                class="task-content"
+            >
 
                 <strong>
-                    ${escapeHTML(task.title)}
+                    ${escapeHTML(
+                        task.title
+                    )}
                 </strong>
+
 
                 <span>
                     ${escapeHTML(
-                        task.description || ""
+                        task.description ||
+                        ""
                     )}
                 </span>
 
-                <div class="task-meta">
+
+                <div
+                    class="task-meta"
+                >
 
                     ${
                         task.stage
-                            ? `<span>${escapeHTML(task.stage)}</span>`
+
+                            ? `
+
+                                <span>
+                                    ${escapeHTML(
+                                        task.stage
+                                    )}
+                                </span>
+
+                            `
+
                             : ""
                     }
+
 
                     ${
                         task.priority
-                            ? `<span>${escapeHTML(task.priority)}</span>`
+
+                            ? `
+
+                                <span>
+                                    ${escapeHTML(
+                                        task.priority
+                                    )}
+                                </span>
+
+                            `
+
                             : ""
                     }
 
+
                     ${
                         task.estimated_minutes
-                            ? `<span>${task.estimated_minutes} min</span>`
+
+                            ? `
+
+                                <span>
+                                    ${asNumber(
+                                        task.estimated_minutes
+                                    )}
+                                    min
+                                </span>
+
+                            `
+
                             : ""
                     }
 
@@ -3078,78 +5930,105 @@ function renderTask(task) {
             </div>
 
         </label>
+
     `;
 }
 
-function renderResource(resource) {
+
+function renderResource(
+    resource
+) {
 
     const url =
-        String(resource?.url || "")
-            .trim();
+        asText(
+            resource?.url
+        );
+
+
+    const content = `
+
+        <strong>
+            ${escapeHTML(
+                resource?.title ||
+                "Resource"
+            )}
+        </strong>
+
+
+        <span>
+            ${escapeHTML(
+                resource?.description ||
+                ""
+            )}
+        </span>
+
+    `;
+
 
     if (
-        !/^https?:\/\//i.test(url)
+        /^https?:\/\//i.test(
+            url
+        )
     ) {
-        return `
-            <div class="resource">
-                <strong>
-                    ${escapeHTML(
-                        resource?.title ||
-                        "Resource"
-                    )}
-                </strong>
 
-                <span>
-                    ${escapeHTML(
-                        resource?.description || ""
-                    )}
-                </span>
-            </div>
+        return `
+
+            <a
+                class="resource"
+                href="${escapeAttribute(
+                    url
+                )}"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                ${content}
+            </a>
+
         `;
     }
 
-    return `
-        <a
-            class="resource"
-            href="${escapeAttribute(url)}"
-            target="_blank"
-            rel="noopener noreferrer"
-        >
-            <strong>
-                ${escapeHTML(
-                    resource?.title ||
-                    "Open resource"
-                )}
-            </strong>
 
-            <span>
-                ${escapeHTML(
-                    resource?.description || ""
-                )}
-            </span>
-        </a>
+    return `
+
+        <div class="resource">
+            ${content}
+        </div>
+
     `;
 }
 
 
 /* =========================================================
-   TASKS
+   TASK UPDATES
 ========================================================= */
 
-async function toggleTask(taskId, completed) {
+async function toggleTask(
+    taskId,
+    completed
+) {
 
     const business =
         getCurrentBusiness();
 
-    if (!business?.checklist)
+
+    if (!business)
         return;
+
+
+    const timestamp =
+        new Date()
+            .toISOString();
+
 
     const {
         error
     } =
         await supabaseClient
-            .from("checklist_items")
+            .from(
+                "checklist_items"
+            )
             .update({
+
                 completed,
 
                 status:
@@ -3159,16 +6038,18 @@ async function toggleTask(taskId, completed) {
 
                 completed_at:
                     completed
-                        ? new Date().toISOString()
+                        ? timestamp
                         : null,
 
                 updated_at:
-                    new Date().toISOString()
+                    timestamp
+
             })
             .eq(
                 "id",
                 taskId
             );
+
 
     if (error) {
 
@@ -3177,64 +6058,83 @@ async function toggleTask(taskId, completed) {
             error
         );
 
+
         notify(
             "Could not update this task.",
             "error"
         );
 
+
         return;
     }
 
-    const task =
-        business.checklist
-            .checklist_items
-            .find(
-                item =>
-                    item.id === taskId
-            );
 
-    if (task) {
+    /*
+     * Keep the business status meaningful.
+     */
+    await updateBusinessStatus(
+        business
+    );
 
-        task.completed =
-            completed;
 
-        task.status =
-            completed
-                ? "completed"
-                : "todo";
+    /*
+     * Reload to keep the workspace authoritative.
+     */
+    await loadUserData();
 
-        task.completed_at =
-            completed
-                ? new Date().toISOString()
-                : null;
-    }
+    renderWorkspace(
+        business.id
+    );
+}
+
+
+async function updateBusinessStatus(
+    business
+) {
 
     const progress =
         businessProgress(
             business
         );
 
+
+    let status =
+        "planning";
+
+
+    if (
+        progress >= 100
+    ) {
+
+        status =
+            "launched";
+
+    } else if (
+        progress > 0
+    ) {
+
+        status =
+            "building";
+    }
+
+
     await supabaseClient
-        .from("businesses")
+        .from(
+            "businesses"
+        )
         .update({
-            status:
-                progress >= 100
-                    ? "launched"
-                    : progress > 0
-                        ? "building"
-                        : "planning",
+
+            status,
 
             updated_at:
-                new Date().toISOString()
+                new Date()
+                    .toISOString()
+
         })
         .eq(
             "id",
             business.id
         );
-
-    renderWorkspace(
-        business.id
-    );
 }
 
 
@@ -3247,53 +6147,68 @@ async function saveNotes() {
     const business =
         getCurrentBusiness();
 
+
     if (!business)
         return;
 
-    const notes =
-        $("#workspaceNotes")
-            ?.value || "";
 
-    const data =
-        {
-            ...(business.business_data || {}),
-            notes
-        };
+    const data = {
+
+        ...(business.business_data ||
+            {}),
+
+        notes:
+            $("#workspaceNotes")
+                ?.value ||
+            ""
+
+    };
+
 
     const {
         error
     } =
         await supabaseClient
-            .from("businesses")
+            .from(
+                "businesses"
+            )
             .update({
+
                 business_data:
                     data,
 
                 updated_at:
-                    new Date().toISOString()
+                    new Date()
+                        .toISOString()
+
             })
             .eq(
                 "id",
                 business.id
             );
 
+
     if (error) {
 
         console.error(
-            "Notes error:",
+            "Save notes error:",
             error
         );
+
 
         notify(
             "Could not save notes.",
             "error"
         );
 
+
         return;
     }
 
+
     business.business_data =
         data;
+
 
     notify(
         "Notes saved.",
@@ -3306,63 +6221,92 @@ async function saveNotes() {
    MILESTONES
 ========================================================= */
 
-async function toggleMilestone(index, completed) {
+async function toggleMilestone(
+    index,
+    completed
+) {
 
     const business =
         getCurrentBusiness();
 
+
     if (!business)
         return;
 
-    const data =
-        {
-            ...(business.business_data || {})
-        };
+
+    const data = {
+
+        ...(business.business_data ||
+            {})
+
+    };
+
 
     const milestones =
-        array(data.milestones)
-            .map(item => ({
-                ...item
-            }));
+        asArray(
+            data.milestones
+        )
+            .map(
+                (milestone, i) =>
+                    i === index
+                        ? {
+                            ...milestone,
+                            completed
+                        }
+                        : {
+                            ...milestone
+                        }
+            );
 
-    if (!milestones[index])
-        return;
-
-    milestones[index].completed =
-        completed;
 
     data.milestones =
         milestones;
+
 
     const {
         error
     } =
         await supabaseClient
-            .from("businesses")
+            .from(
+                "businesses"
+            )
             .update({
+
                 business_data:
                     data,
 
                 updated_at:
-                    new Date().toISOString()
+                    new Date()
+                        .toISOString()
+
             })
             .eq(
                 "id",
                 business.id
             );
 
+
     if (error) {
+
+        console.error(
+            "Milestone update error:",
+            error
+        );
+
 
         notify(
             "Could not update milestone.",
             "error"
         );
 
+
         return;
     }
 
+
     business.business_data =
         data;
+
 
     renderWorkspace(
         business.id
@@ -3371,7 +6315,821 @@ async function toggleMilestone(index, completed) {
 
 
 /* =========================================================
-   WORKSPACE PROBLEM SOLVER
+   PROJECT MEMORY
+========================================================= */
+
+/**
+ * Store a durable project-memory entry.
+ *
+ * This is kept inside business_data so the AI can
+ * receive it with the rest of the project's context.
+ */
+function addProjectMemory(
+    business,
+    memoryEntry
+) {
+
+    const data = {
+
+        ...(business.business_data ||
+            {})
+
+    };
+
+
+    data.memory = {
+
+        ...(data.memory ||
+            {})
+
+    };
+
+
+    data.memory.updates = [
+
+        ...asArray(
+            data.memory.updates
+        ),
+
+        memoryEntry
+
+    ].slice(
+        -50
+    );
+
+
+    data.memory.lastUpdatedAt =
+        new Date()
+            .toISOString();
+
+
+    return data;
+}
+
+
+/* =========================================================
+   ADAPTIVE PROJECT UPDATE
+========================================================= */
+
+/**
+ * Send new real-world evidence to the AI.
+ */
+async function adaptProject() {
+
+    const business =
+        getCurrentBusiness();
+
+
+    if (
+        !business ||
+        state.adaptationBusy
+    ) {
+
+        return;
+    }
+
+
+    const input =
+        $("#problemInput");
+
+
+    const updateText =
+        asText(
+            input?.value
+        );
+
+
+    if (!updateText) {
+
+        notify(
+            "Describe what happened first.",
+            "warning"
+        );
+
+
+        input?.focus();
+
+
+        return;
+    }
+
+
+    state.adaptationBusy =
+        true;
+
+
+    const button =
+        $(
+            '[data-action="ask-adaptation"]'
+        );
+
+
+    setButtonLoading(
+        button,
+        true,
+        "Analyzing..."
+    );
+
+
+    $("#problemResponse")
+        .innerHTML = `
+
+            <div
+                class="problem-response"
+            >
+                Comparing your new evidence
+                with the current project...
+            </div>
+
+        `;
+
+
+    try {
+
+        const result =
+            await aiRequest(
+                "adapt_project",
+                {
+
+                    profile:
+                        getDiscoverProfile(),
+
+                    business:
+                        serializeBusinessForAI(
+                            business
+                        ),
+
+                    updateText
+
+                }
+            );
+
+
+        if (
+            result?.insufficientCredits
+        ) {
+
+            return;
+        }
+
+
+        renderAdaptationPreview(
+            result.adaptation
+        );
+
+
+    } catch (error) {
+
+        console.error(
+            "Adaptation error:",
+            error
+        );
+
+
+        $("#problemResponse")
+            .innerHTML = `
+
+                <div
+                    class="problem-response"
+                >
+                    ${escapeHTML(
+                        friendlyError(
+                            error
+                        )
+                    )}
+                </div>
+
+            `;
+
+
+    } finally {
+
+        state.adaptationBusy =
+            false;
+
+
+        setButtonLoading(
+            button,
+            false,
+            "Adapt My Plan"
+        );
+    }
+}
+
+
+/**
+ * Show proposed changes before applying them.
+ */
+function renderAdaptationPreview(
+    adaptation
+) {
+
+    if (!adaptation) {
+
+        notify(
+            "The AI did not return an adaptation.",
+            "error"
+        );
+
+        return;
+    }
+
+
+    const changes =
+        adaptation.stateChanges ||
+        {};
+
+
+    $("#problemResponse")
+        .innerHTML = `
+
+            <div
+                class="problem-response"
+            >
+
+                <strong>
+                    ${escapeHTML(
+                        adaptation.summary ||
+                        "Business Builder found new information that may change the plan."
+                    )}
+                </strong>
+
+
+                <p
+                    style="margin-top:8px;"
+                >
+
+                    <strong>
+                        Detected signal:
+                    </strong>
+
+                    ${escapeHTML(
+                        adaptation.detectedSignal ||
+                        "New evidence"
+                    )}
+
+                </p>
+
+
+                ${
+                    adaptation.stageChange
+
+                        ? `
+
+                            <p>
+                                <strong>
+                                    Stage:
+                                </strong>
+
+                                ${escapeHTML(
+                                    adaptation.stageChange
+                                )}
+                            </p>
+
+                        `
+
+                        : ""
+                }
+
+
+                ${
+                    changes.validation
+
+                        ? `
+
+                            <p>
+                                <strong>
+                                    Validation:
+                                </strong>
+
+                                ${escapeHTML(
+                                    changes.validation
+                                )}
+                            </p>
+
+                        `
+
+                        : ""
+                }
+
+
+                ${
+                    changes.blocker
+
+                        ? `
+
+                            <p>
+                                <strong>
+                                    Blocker:
+                                </strong>
+
+                                ${escapeHTML(
+                                    changes.blocker
+                                )}
+                            </p>
+
+                        `
+
+                        : ""
+                }
+
+
+                <div
+                    class="update-box"
+                >
+
+                    <h4>
+                        Proposed changes
+                    </h4>
+
+
+                    <p>
+
+                        ${
+                            asArray(
+                                adaptation
+                                    .tasksToAdd
+                            ).length
+                        }
+
+                        tasks to add ·
+
+                        ${
+                            asArray(
+                                adaptation
+                                    .tasksToComplete
+                            ).length
+                        }
+
+                        to complete ·
+
+                        ${
+                            asArray(
+                                adaptation
+                                    .tasksToSkip
+                            ).length
+                        }
+
+                        to skip
+
+                    </p>
+
+
+                    <button
+                        class="button primary small"
+                        data-action="apply-adaptation"
+                        data-adaptation="${escapeAttribute(
+                            JSON.stringify(
+                                adaptation
+                            )
+                        )}"
+                    >
+                        Apply Changes
+                    </button>
+
+                </div>
+
+            </div>
+
+        `;
+}
+
+
+/**
+ * Apply an AI-generated project update.
+ */
+async function applyAdaptation(
+    adaptation
+) {
+
+    const business =
+        getCurrentBusiness();
+
+
+    if (
+        !business ||
+        !adaptation
+    ) {
+
+        return;
+    }
+
+
+    try {
+
+        let data =
+            addProjectMemory(
+                business,
+                {
+
+                    text:
+                        asText(
+                            $("#problemInput")
+                                ?.value
+                        ),
+
+                    summary:
+                        adaptation.summary ||
+                        "",
+
+                    detectedSignal:
+                        adaptation.detectedSignal ||
+                        "",
+
+                    at:
+                        new Date()
+                            .toISOString()
+
+                }
+            );
+
+
+        data.project = {
+
+            ...(data.project ||
+                {})
+
+        };
+
+
+        /*
+         * Move the project to a new stage
+         * when the AI recommends it.
+         */
+        if (
+            adaptation.stageChange
+        ) {
+
+            data.project.stage =
+                adaptation.stageChange;
+        }
+
+
+        /*
+         * Save validation state / blocker information.
+         */
+        const stateChanges =
+            adaptation.stateChanges ||
+            {};
+
+
+        if (
+            stateChanges.validation
+        ) {
+
+            data.validation =
+                stateChanges.validation;
+        }
+
+
+        if (
+            stateChanges.blocker
+        ) {
+
+            data.blocker =
+                stateChanges.blocker;
+        }
+
+
+        /*
+         * Update the next best action.
+         */
+        if (
+            adaptation.nextBestAction
+        ) {
+
+            data.nextBestAction =
+                adaptation.nextBestAction;
+        }
+
+
+        /*
+         * Save decisions when the AI supplies them.
+         */
+        if (
+            stateChanges.decision
+        ) {
+
+            data.memory.decisions = [
+
+                ...asArray(
+                    data.memory.decisions
+                ),
+
+                stateChanges.decision
+
+            ].slice(
+                -50
+            );
+        }
+
+
+        /*
+         * Complete tasks requested by the AI.
+         */
+        const tasks =
+            asArray(
+                business
+                    .checklist
+                    ?.checklist_items
+            );
+
+
+        const tasksToComplete =
+            new Set(
+                asArray(
+                    adaptation
+                        .tasksToComplete
+                )
+            );
+
+
+        const tasksToSkip =
+            new Set(
+                asArray(
+                    adaptation
+                        .tasksToSkip
+                )
+            );
+
+
+        const updates = [];
+
+
+        for (
+            const task of tasks
+        ) {
+
+            if (
+                tasksToComplete.has(
+                    task.id
+                ) ||
+                tasksToComplete.has(
+                    task.title
+                )
+            ) {
+
+                updates.push(
+
+                    supabaseClient
+                        .from(
+                            "checklist_items"
+                        )
+                        .update({
+
+                            completed:
+                                true,
+
+                            status:
+                                "completed",
+
+                            completed_at:
+                                new Date()
+                                    .toISOString(),
+
+                            updated_at:
+                                new Date()
+                                    .toISOString()
+
+                        })
+                        .eq(
+                            "id",
+                            task.id
+                        )
+
+                );
+
+            } else if (
+                tasksToSkip.has(
+                    task.id
+                ) ||
+                tasksToSkip.has(
+                    task.title
+                )
+            ) {
+
+                updates.push(
+
+                    supabaseClient
+                        .from(
+                            "checklist_items"
+                        )
+                        .update({
+
+                            completed:
+                                false,
+
+                            status:
+                                "skipped",
+
+                            updated_at:
+                                new Date()
+                                    .toISOString()
+
+                        })
+                        .eq(
+                            "id",
+                            task.id
+                        )
+
+                );
+            }
+        }
+
+
+        const updateResults =
+            await Promise.all(
+                updates
+            );
+
+
+        const failedTaskUpdate =
+            updateResults.find(
+                result =>
+                    result?.error
+            );
+
+
+        if (
+            failedTaskUpdate?.error
+        ) {
+
+            throw failedTaskUpdate.error;
+        }
+
+
+        /*
+         * Add AI-generated tasks.
+         */
+        const startPosition =
+            tasks.length;
+
+
+        const newTasks =
+            asArray(
+                adaptation.tasksToAdd
+            )
+                .map(
+                    (
+                        task,
+                        index
+                    ) => ({
+
+                        checklist_id:
+                            business
+                                .checklist
+                                ?.id,
+
+                        title:
+                            asText(
+                                task.title,
+                                "New Task"
+                            ),
+
+                        description:
+                            asText(
+                                task.description
+                            ),
+
+                        position:
+                            startPosition +
+                            index,
+
+                        completed:
+                            false,
+
+                        stage:
+                            asText(
+                                task.stage,
+                                adaptation
+                                    .stageChange ||
+                                "Current"
+                            ),
+
+                        priority:
+                            asText(
+                                task.priority,
+                                "medium"
+                            ),
+
+                        status:
+                            "todo",
+
+                        estimated_minutes:
+                            Math.max(
+                                5,
+                                Math.round(
+                                    asNumber(
+                                        task
+                                            .estimatedMinutes,
+                                        30
+                                    )
+                                )
+                            ),
+
+                        resources:
+                            asArray(
+                                task.resources
+                            ),
+
+                        notes:
+                            ""
+
+                    })
+                )
+                .filter(
+                    task =>
+                        task.checklist_id &&
+                        task.title
+                );
+
+
+        if (
+            newTasks.length
+        ) {
+
+            const {
+                error
+            } =
+                await supabaseClient
+                    .from(
+                        "checklist_items"
+                    )
+                    .insert(
+                        newTasks
+                    );
+
+
+            if (error) {
+                throw error;
+            }
+        }
+
+
+        /*
+         * Persist the updated project state.
+         */
+        const {
+            error:
+                businessError
+        } =
+            await supabaseClient
+                .from(
+                    "businesses"
+                )
+                .update({
+
+                    business_data:
+                        data,
+
+                    updated_at:
+                        new Date()
+                            .toISOString()
+
+                })
+                .eq(
+                    "id",
+                    business.id
+                );
+
+
+        if (businessError) {
+            throw businessError;
+        }
+
+
+        await loadUserData();
+
+
+        renderWorkspace(
+            business.id
+        );
+
+
+        notify(
+            "Project plan updated.",
+            "success"
+        );
+
+
+    } catch (error) {
+
+        console.error(
+            "Apply adaptation error:",
+            error
+        );
+
+
+        notify(
+            "Could not apply the project changes.",
+            "error"
+        );
+    }
+}
+
+
+/* =========================================================
+   PROBLEM SOLVER
 ========================================================= */
 
 async function solveWorkspaceProblem() {
@@ -3379,30 +7137,52 @@ async function solveWorkspaceProblem() {
     const business =
         getCurrentBusiness();
 
-    if (!business || state.problemBusy)
+
+    if (
+        !business ||
+        state.problemBusy
+    ) {
+
         return;
+    }
+
 
     const input =
         $("#problemInput");
 
+
     const question =
-        input?.value.trim();
+        asText(
+            input?.value
+        );
+
 
     if (!question) {
+
         notify(
-            "Describe the problem first.",
+            "Describe the problem or update first.",
             "warning"
         );
+
+
+        input?.focus();
+
+
         return;
     }
 
-    state.problemBusy = true;
+
+    state.problemBusy =
+        true;
+
 
     const button =
         $("#problemButton");
 
+
     const response =
         $("#problemResponse");
+
 
     setButtonLoading(
         button,
@@ -3410,11 +7190,17 @@ async function solveWorkspaceProblem() {
         "Thinking..."
     );
 
+
     response.innerHTML = `
-        <div class="problem-response">
-            Thinking through your workspace...
+
+        <div
+            class="problem-response"
+        >
+            Thinking through the current project...
         </div>
+
     `;
+
 
     try {
 
@@ -3422,6 +7208,7 @@ async function solveWorkspaceProblem() {
             await aiRequest(
                 "problem_solver",
                 {
+
                     profile:
                         getDiscoverProfile(),
 
@@ -3431,56 +7218,88 @@ async function solveWorkspaceProblem() {
                         ),
 
                     question
+
                 }
             );
 
+
+        if (
+            result?.insufficientCredits
+        ) {
+
+            return;
+        }
+
+
         response.innerHTML = `
-            <div class="problem-response">
+
+            <div
+                class="problem-response"
+            >
+
                 ${escapeHTML(
-                    result.answer
+                    result.answer ||
+                    "No answer was returned."
                 )}
 
-                ${
-                    result.taskUpdate?.shouldAdd
-                        ? `
-                            <div style="
-                                margin-top:15px;
-                                padding-top:14px;
-                                border-top:1px solid var(--border);
-                            ">
-                                <strong>
-                                    Suggested task
-                                </strong>
 
-                                <p style="margin-top:5px;">
+                ${
+                    result.taskUpdate
+                        ?.shouldAdd
+
+                        ? `
+
+                            <div
+                                class="update-box"
+                            >
+
+                                <h4>
+                                    Suggested task
+                                </h4>
+
+
+                                <p>
                                     ${escapeHTML(
-                                        result.taskUpdate.title
+                                        result
+                                            .taskUpdate
+                                            .title
                                     )}
                                 </p>
 
-                                <div style="margin-top:10px;">
-                                    <button
-                                        class="button secondary small"
-                                        data-action="add-ai-task"
-                                        data-title="${escapeAttribute(
-                                            result.taskUpdate.title
-                                        )}"
-                                        data-description="${escapeAttribute(
-                                            result.taskUpdate.description
-                                        )}"
-                                        data-priority="${escapeAttribute(
-                                            result.taskUpdate.priority
-                                        )}"
-                                    >
-                                        Add Task
-                                    </button>
-                                </div>
+
+                                <button
+                                    class="button secondary small"
+                                    data-action="add-ai-task"
+                                    data-title="${escapeAttribute(
+                                        result
+                                            .taskUpdate
+                                            .title
+                                    )}"
+                                    data-description="${escapeAttribute(
+                                        result
+                                            .taskUpdate
+                                            .description
+                                    )}"
+                                    data-priority="${escapeAttribute(
+                                        result
+                                            .taskUpdate
+                                            .priority
+                                    )}"
+                                >
+                                    Add Task
+                                </button>
+
                             </div>
+
                         `
+
                         : ""
                 }
+
             </div>
+
         `;
+
 
     } catch (error) {
 
@@ -3489,25 +7308,39 @@ async function solveWorkspaceProblem() {
             error
         );
 
+
         response.innerHTML = `
-            <div class="problem-response">
+
+            <div
+                class="problem-response"
+            >
                 ${escapeHTML(
-                    friendlyError(error)
+                    friendlyError(
+                        error
+                    )
                 )}
             </div>
+
         `;
 
     } finally {
 
-        state.problemBusy = false;
+        state.problemBusy =
+            false;
+
 
         setButtonLoading(
             button,
             false,
-            "Solve Problem →"
+            "Analyze Update →"
         );
     }
 }
+
+
+/* =========================================================
+   ADD AI TASK
+========================================================= */
 
 async function addAITask(
     title,
@@ -3518,24 +7351,38 @@ async function addAITask(
     const business =
         getCurrentBusiness();
 
-    if (!business?.checklist)
+
+    if (
+        !business?.checklist
+    ) {
+
         return;
+    }
+
 
     const tasks =
-        array(
+        asArray(
             business
                 .checklist
                 .checklist_items
         );
 
+
     const duplicate =
         tasks.some(
             task =>
-                task.title
+                String(
+                    task.title
+                )
+                    .trim()
                     .toLowerCase() ===
-                title
+                String(
+                    title
+                )
+                    .trim()
                     .toLowerCase()
         );
+
 
     if (duplicate) {
 
@@ -3544,27 +7391,35 @@ async function addAITask(
             "warning"
         );
 
+
         return;
     }
 
-    const nextPosition =
-        tasks.length;
 
     const {
         error
     } =
         await supabaseClient
-            .from("checklist_items")
+            .from(
+                "checklist_items"
+            )
             .insert({
+
                 checklist_id:
-                    business.checklist.id,
+                    business
+                        .checklist
+                        .id,
 
-                title,
+                title:
+                    title,
 
-                description,
+                description:
+                    description ||
+
+                    "",
 
                 position:
-                    nextPosition,
+                    tasks.length,
 
                 completed:
                     false,
@@ -3573,7 +7428,8 @@ async function addAITask(
                     "Current",
 
                 priority:
-                    priority || "medium",
+                    priority ||
+                    "medium",
 
                 status:
                     "todo",
@@ -3586,28 +7442,35 @@ async function addAITask(
 
                 notes:
                     ""
+
             });
+
 
     if (error) {
 
         console.error(
-            "Add AI task error:",
+            "AI task error:",
             error
         );
+
 
         notify(
             "Could not add the task.",
             "error"
         );
 
+
         return;
     }
 
+
     await loadUserData();
+
 
     renderWorkspace(
         business.id
     );
+
 
     notify(
         "Task added to your workspace.",
@@ -3617,33 +7480,44 @@ async function addAITask(
 
 
 /* =========================================================
-   AI ASSISTANT
+   AI CO-FOUNDER
 ========================================================= */
 
-async function askAssistant(question) {
-
-    if (!state.user)
-        return;
+async function askAssistant(
+    question
+) {
 
     if (
+        !state.user ||
         state.assistantBusy ||
-        !question.trim()
+        !question
     ) {
+
         return;
     }
 
+
     const messages =
         $("#assistantMessages");
+
+
+    if (!messages)
+        return;
+
 
     addChatMessage(
         "user",
         question
     );
 
-    state.assistantBusy = true;
+
+    state.assistantBusy =
+        true;
+
 
     const button =
         $("#assistantButton");
+
 
     setButtonLoading(
         button,
@@ -3651,38 +7525,50 @@ async function askAssistant(question) {
         "Thinking..."
     );
 
-    const loading =
-        document.createElement("div");
 
-    loading.className =
+    const loadingMessage =
+        document.createElement(
+            "div"
+        );
+
+
+    loadingMessage.className =
         "chat-message ai";
 
-    loading.innerHTML = `
+
+    loadingMessage.innerHTML = `
+
         <div class="message-label">
             Business Builder AI
         </div>
 
         <p>
-            Thinking about your situation...
+            Thinking about your current project...
         </p>
+
     `;
 
+
     messages.appendChild(
-        loading
+        loadingMessage
     );
+
 
     messages.scrollTop =
         messages.scrollHeight;
+
 
     try {
 
         const business =
             getCurrentBusiness();
 
+
         const result =
             await aiRequest(
                 "assistant",
                 {
+
                     profile:
                         getDiscoverProfile(),
 
@@ -3694,19 +7580,34 @@ async function askAssistant(question) {
                             : null,
 
                     question
+
                 }
             );
 
-        loading.remove();
+
+        if (
+            result?.insufficientCredits
+        ) {
+
+            loadingMessage.remove();
+
+            return;
+        }
+
+
+        loadingMessage.remove();
+
 
         addChatMessage(
             "ai",
-            result.answer
+            result.answer ||
+            ""
         );
 
+
         if (
-            result.taskUpdate?.shouldAdd &&
-            business
+            result.taskUpdate
+                ?.shouldAdd
         ) {
 
             addChatMessage(
@@ -3715,29 +7616,38 @@ async function askAssistant(question) {
             );
         }
 
+
     } catch (error) {
 
-        loading.remove();
+        loadingMessage.remove();
+
 
         addChatMessage(
             "ai",
-            friendlyError(error)
+            friendlyError(
+                error
+            )
         );
+
 
     } finally {
 
-        state.assistantBusy = false;
+        state.assistantBusy =
+            false;
+
 
         setButtonLoading(
             button,
             false,
-            "Send →"
+            "Send"
         );
+
 
         messages.scrollTop =
             messages.scrollHeight;
     }
 }
+
 
 function addChatMessage(
     type,
@@ -3747,35 +7657,85 @@ function addChatMessage(
     const container =
         $("#assistantMessages");
 
+
+    if (!container)
+        return;
+
+
     const item =
-        document.createElement("div");
+        document.createElement(
+            "div"
+        );
+
 
     item.className =
         `chat-message ${type}`;
 
+
     item.innerHTML = `
+
         <div class="message-label">
+
             ${
                 type === "user"
                     ? "You"
                     : "Business Builder AI"
             }
+
         </div>
 
-        <p>${escapeHTML(message)}</p>
+
+        <p>
+            ${escapeHTML(
+                message
+            )}
+        </p>
+
     `;
+
 
     container.appendChild(
         item
     );
+
 
     container.scrollTop =
         container.scrollHeight;
 }
 
 
+function renderAssistantIntro() {
+
+    const messages =
+        $("#assistantMessages");
+
+
+    if (
+        !messages ||
+        messages.children.length > 1
+    ) {
+
+        return;
+    }
+
+
+    const business =
+        getCurrentBusiness();
+
+
+    if (!business)
+        return;
+
+
+    addChatMessage(
+        "ai",
+        `I'm currently aware of "${business.name}". Ask me about its next step, strategy, customers, development, tools or anything else related to the project.`
+    );
+}
+
+
 /* =========================================================
-   PROFILE PAGE
+   PROFILE
 ========================================================= */
 
 function renderProfile() {
@@ -3783,139 +7743,261 @@ function renderProfile() {
     const container =
         $("#profileContent");
 
+
     if (!container)
         return;
+
 
     if (!state.user) {
 
         container.innerHTML = `
-            <div class="empty-state panel">
-                <div class="empty-state-icon">◎</div>
-                <h3>Log in to see your profile</h3>
+
+            <div
+                class="empty-state panel"
+            >
+
+                <div class="empty-state-icon">
+                    ◎
+                </div>
+
+                <h3>
+                    Log in to see your profile
+                </h3>
+
             </div>
+
         `;
+
 
         return;
     }
 
+
     const profile =
-        state.profile || {};
+        state.profile ||
+        {};
+
 
     const name =
-        state.user.user_metadata?.full_name ||
+        state.user
+            .user_metadata
+            ?.full_name ||
         profile.full_name ||
         "Business Builder User";
 
+
     container.innerHTML = `
+
         <div class="panel">
 
             <div class="form-grid">
 
                 <div class="field">
-                    <label>Name</label>
+
+                    <label>
+                        Name
+                    </label>
+
                     <input
                         id="profileName"
-                        value="${escapeAttribute(name)}"
+                        value="${escapeAttribute(
+                            name
+                        )}"
                     >
+
                 </div>
 
+
                 <div class="field">
-                    <label>Email</label>
+
+                    <label>
+                        Email
+                    </label>
+
                     <input
                         value="${escapeAttribute(
-                            state.user.email || ""
+                            state.user.email ||
+                            ""
                         )}"
                         disabled
                     >
+
                 </div>
 
             </div>
 
+
             <div class="form-grid">
 
                 <div class="field">
-                    <label>Starting budget</label>
+
+                    <label>
+                        Starting budget
+                    </label>
+
                     <input
                         id="profileBudget"
                         type="number"
                         min="0"
-                        value="${number(
+                        value="${asNumber(
                             profile.starting_budget
                         )}"
                     >
+
                 </div>
 
+
                 <div class="field">
-                    <label>Available hours/day</label>
+
+                    <label>
+                        Available hours/day
+                    </label>
+
                     <input
                         id="profileTime"
                         type="number"
-                        min="1"
+                        min=".5"
                         max="24"
                         step=".5"
-                        value="${number(
+                        value="${asNumber(
                             profile.available_time_per_day,
                             1
                         )}"
                     >
+
                 </div>
 
             </div>
 
+
             <div class="field">
-                <label>Skills</label>
+
+                <label>
+                    Skills
+                </label>
+
                 <input
                     id="profileSkills"
                     value="${escapeAttribute(
-                        array(profile.skills).join(", ")
+                        asArray(
+                            profile.skills
+                        ).join(", ")
                     )}"
                 >
+
             </div>
 
+
             <div class="field">
-                <label>Interests</label>
+
+                <label>
+                    Interests
+                </label>
+
                 <input
                     id="profileInterests"
                     value="${escapeAttribute(
-                        array(profile.interests).join(", ")
+                        asArray(
+                            profile.interests
+                        ).join(", ")
                     )}"
                 >
+
             </div>
+
 
             <div class="form-grid">
 
                 <div class="field">
-                    <label>Business type</label>
 
-                    <select id="profileType">
-                        <option value="online">Online</option>
-                        <option value="local">Local</option>
-                        <option value="either">Either</option>
+                    <label>
+                        Project setting
+                    </label>
+
+                    <select
+                        id="profileType"
+                    >
+
+                        <option value="online">
+                            Mostly online
+                        </option>
+
+                        <option value="local">
+                            Mostly local
+                        </option>
+
+                        <option value="either">
+                            Either
+                        </option>
+
                     </select>
+
                 </div>
+
 
                 <div class="field">
-                    <label>Experience</label>
 
-                    <select id="profileExperience">
-                        <option value="beginner">Beginner</option>
-                        <option value="some">Some experience</option>
-                        <option value="experienced">Experienced</option>
+                    <label>
+                        Experience
+                    </label>
+
+                    <select
+                        id="profileExperience"
+                    >
+
+                        <option value="beginner">
+                            Beginner
+                        </option>
+
+                        <option value="some">
+                            Some experience
+                        </option>
+
+                        <option value="experienced">
+                            Experienced
+                        </option>
+
                     </select>
+
                 </div>
 
             </div>
 
-            <div class="field">
-                <label>Goal</label>
 
-                <select id="profileGoal">
-                    <option value="side">Side income</option>
-                    <option value="fulltime">Full-time business</option>
-                    <option value="startup">Build a startup</option>
-                    <option value="explore">Explore</option>
+            <div class="field">
+
+                <label>
+                    Main goal
+                </label>
+
+                <select
+                    id="profileGoal"
+                >
+
+                    <option value="side">
+                        Side income / project
+                    </option>
+
+                    <option value="fulltime">
+                        Full-time business
+                    </option>
+
+                    <option value="startup">
+                        Build a startup
+                    </option>
+
+                    <option value="explore">
+                        Explore
+                    </option>
+
+                    <option value="launch">
+                        Launch a project
+                    </option>
+
                 </select>
+
             </div>
+
 
             <button
                 class="button primary"
@@ -3924,137 +8006,139 @@ function renderProfile() {
                 Save Profile
             </button>
 
-            <div style="
-                margin-top:25px;
-                padding-top:20px;
-                border-top:1px solid var(--border);
-            ">
 
-                <p class="eyebrow">
-                    ACCOUNT
-                </p>
-
-                <p class="muted" style="margin-top:5px;">
-                    ${number(state.credits)} AI credits available
-                </p>
-
-            </div>
+            <p
+                class="muted"
+                style="
+                    margin-top:18px;
+                    font-size:11px;
+                "
+            >
+                ${state.credits}
+                AI credits available.
+            </p>
 
         </div>
+
     `;
+
 
     $("#profileType").value =
         profile.preferred_business_type ||
-        "online";
+        "either";
+
 
     $("#profileExperience").value =
         profile.experience_level ||
         "beginner";
 
+
     $("#profileGoal").value =
         profile.goal ||
-        "side";
+        "explore";
 }
 
+
 async function saveProfile() {
+
+    const payload = {
+
+        full_name:
+            asText(
+                $("#profileName")
+                    ?.value
+            ),
+
+        starting_budget:
+            asNumber(
+                $("#profileBudget")
+                    ?.value
+            ),
+
+        available_time_per_day:
+            asNumber(
+                $("#profileTime")
+                    ?.value,
+                1
+            ),
+
+        skills:
+            splitCommaList(
+                $("#profileSkills")
+                    ?.value
+            ),
+
+        interests:
+            splitCommaList(
+                $("#profileInterests")
+                    ?.value
+            ),
+
+        preferred_business_type:
+            $("#profileType")
+                ?.value,
+
+        experience_level:
+            $("#profileExperience")
+                ?.value,
+
+        goal:
+            $("#profileGoal")
+                ?.value,
+
+        updated_at:
+            new Date()
+                .toISOString()
+
+    };
+
 
     const {
         error
     } =
         await supabaseClient
-            .from("profiles")
-            .update({
-                full_name:
-                    text(
-                        $("#profileName").value
-                    ),
-
-                starting_budget:
-                    number(
-                        $("#profileBudget").value
-                    ),
-
-                available_time_per_day:
-                    number(
-                        $("#profileTime").value,
-                        1
-                    ),
-
-                skills:
-                    splitList(
-                        $("#profileSkills").value
-                    ),
-
-                interests:
-                    splitList(
-                        $("#profileInterests").value
-                    ),
-
-                preferred_business_type:
-                    $("#profileType").value,
-
-                experience_level:
-                    $("#profileExperience").value,
-
-                goal:
-                    $("#profileGoal").value,
-
-                updated_at:
-                    new Date().toISOString()
-            })
+            .from(
+                "profiles"
+            )
+            .update(
+                payload
+            )
             .eq(
                 "id",
                 state.user.id
             );
 
+
     if (error) {
+
+        console.error(
+            "Profile save error:",
+            error
+        );
+
 
         notify(
             "Could not save profile.",
             "error"
         );
 
+
         return;
     }
 
+
     state.profile = {
-        ...state.profile,
 
-        full_name:
-            $("#profileName").value,
+        ...(state.profile ||
+            {}),
 
-        starting_budget:
-            number(
-                $("#profileBudget").value
-            ),
+        ...payload
 
-        available_time_per_day:
-            number(
-                $("#profileTime").value,
-                1
-            ),
-
-        skills:
-            splitList(
-                $("#profileSkills").value
-            ),
-
-        interests:
-            splitList(
-                $("#profileInterests").value
-            ),
-
-        preferred_business_type:
-            $("#profileType").value,
-
-        experience_level:
-            $("#profileExperience").value,
-
-        goal:
-            $("#profileGoal").value
     };
 
+
     applyProfileToDiscoverForm();
+
 
     notify(
         "Profile saved.",
@@ -4069,99 +8153,92 @@ async function saveProfile() {
 
 function loadPreferences() {
 
-    const enabled =
+    const reduceMotion =
         localStorage.getItem(
             "bb_reduce_motion"
         ) === "1";
 
-    $("#reduceMotion").checked =
-        enabled;
 
-    document.body.classList.toggle(
-        "reduce-motion",
-        enabled
-    );
+    if (
+        $("#reduceMotion")
+    ) {
+
+        $("#reduceMotion")
+            .checked =
+            reduceMotion;
+    }
+
+
+    document.body
+        .classList
+        .toggle(
+            "reduce-motion",
+            reduceMotion
+        );
 }
+
 
 function saveMotionPreference() {
 
     const enabled =
-        $("#reduceMotion").checked;
+        $("#reduceMotion")
+            ?.checked;
+
 
     localStorage.setItem(
         "bb_reduce_motion",
-        enabled ? "1" : "0"
-    );
-
-    document.body.classList.toggle(
-        "reduce-motion",
         enabled
+            ? "1"
+            : "0"
+    );
+
+
+    document.body
+        .classList
+        .toggle(
+            "reduce-motion",
+            enabled
+        );
+}
+
+
+/* =========================================================
+   PLAN UI
+========================================================= */
+
+function openPlans() {
+
+    notify(
+        "Payments are not enabled yet.",
+        "info"
     );
 }
 
 
 /* =========================================================
-   DISCOVER PROGRESS
+   AI SERIALIZATION
 ========================================================= */
 
-function updateDiscoverProgress() {
-
-    const fields = [
-        "#budget",
-        "#time",
-        "#skills",
-        "#interests",
-        "#vision",
-        "#businessType",
-        "#experience",
-        "#goal"
-    ];
-
-    let filled = 0;
-
-    fields.forEach(selector => {
-
-        const element =
-            $(selector);
-
-        if (
-            element &&
-            String(element.value).trim()
-        ) {
-            filled++;
-        }
-    });
-
-    const percent =
-        Math.round(
-            filled /
-            fields.length *
-            100
-        );
-
-    $("#formProgressText")
-        .textContent =
-            `${percent}%`;
-
-    $("#formProgressBar")
-        .style.width =
-            `${percent}%`;
-}
-
-
-/* =========================================================
-   PROFILE / AI SERIALIZATION
-========================================================= */
-
-function serializeBusinessForAI(business) {
+function serializeBusinessForAI(
+    business
+) {
 
     if (!business)
         return null;
 
-    const items =
-        array(
-            business.checklist?.checklist_items
-        );
+
+    const tasks =
+        asArray(
+            business
+                .checklist
+                ?.checklist_items
+        )
+            .sort(
+                (a, b) =>
+                    asNumber(a.position) -
+                    asNumber(b.position)
+            );
+
 
     return {
 
@@ -4177,8 +8254,54 @@ function serializeBusinessForAI(business) {
         status:
             business.status,
 
-        businessData:
-            business.business_data || {},
+        project:
+            business.business_data
+                ?.project ||
+            {},
+
+        vision:
+            business.business_data
+                ?.vision ||
+            {},
+
+        blueprint:
+            business.business_data
+                ?.blueprint ||
+            {},
+
+        blueprintStages:
+            asArray(
+                business.business_data
+                    ?.blueprintStages
+            ),
+
+        tools:
+            asArray(
+                business.business_data
+                    ?.tools
+            ),
+
+        resources:
+            asArray(
+                business.business_data
+                    ?.resources
+            ),
+
+        milestones:
+            asArray(
+                business.business_data
+                    ?.milestones
+            ),
+
+        nextBestAction:
+            business.business_data
+                ?.nextBestAction ||
+            {},
+
+        memory:
+            business.business_data
+                ?.memory ||
+            {},
 
         progress:
             businessProgress(
@@ -4186,31 +8309,42 @@ function serializeBusinessForAI(business) {
             ),
 
         tasks:
-            items.map(task => ({
-                title:
-                    task.title,
+            tasks.map(
+                task => ({
 
-                description:
-                    task.description,
+                    id:
+                        task.id,
 
-                stage:
-                    task.stage,
+                    title:
+                        task.title,
 
-                priority:
-                    task.priority,
+                    description:
+                        task.description,
 
-                completed:
-                    task.completed,
+                    stage:
+                        task.stage,
 
-                estimatedMinutes:
-                    task.estimated_minutes
-            }))
+                    priority:
+                        task.priority,
+
+                    status:
+                        task.status,
+
+                    completed:
+                        task.completed,
+
+                    estimatedMinutes:
+                        task.estimated_minutes
+
+                })
+            )
+
     };
 }
 
 
 /* =========================================================
-   ACTION HANDLER
+   GLOBAL ACTION HANDLER
 ========================================================= */
 
 document.addEventListener(
@@ -4222,65 +8356,87 @@ document.addEventListener(
                 "[data-action]"
             );
 
+
         if (!actionElement)
             return;
+
 
         const action =
             actionElement.dataset.action;
 
+
         try {
 
-            switch (action) { case "open-plans":
-    openPlans();
-    break;
+            switch (
+                action
+            ) {
 
-case "close-plans":
-    closePlans();
-    break;
+                /* -----------------------------------------
+                   AUTH / ACCOUNT
+                ----------------------------------------- */
 
                 case "close-auth":
+
                     closeAuth();
+
                     break;
 
+
                 case "switch-auth":
+
                     state.authMode =
-                        state.authMode === "login"
+                        state.authMode ===
+                        "login"
                             ? "signup"
                             : "login";
+
                     updateAuthUI();
+
                     break;
+
 
                 case "account":
 
-                    if (state.user) {
+                    if (
+                        state.user
+                    ) {
 
                         $("#profileMenu")
-                            .classList.toggle(
+                            ?.classList
+                            .toggle(
                                 "hidden"
                             );
 
                     } else {
 
-                        openAuth("login");
+                        openAuth(
+                            "login"
+                        );
                     }
 
                     break;
 
+
                 case "open-profile":
 
                     $("#profileMenu")
-                        .classList.add(
+                        ?.classList
+                        .add(
                             "hidden"
                         );
 
-                    showPage("profile");
+                    showPage(
+                        "profile"
+                    );
 
                     break;
+
 
                 case "logout":
 
                     $("#profileMenu")
-                        .classList.add(
+                        ?.classList
+                        .add(
                             "hidden"
                         );
 
@@ -4288,63 +8444,109 @@ case "close-plans":
 
                     break;
 
+
                 case "home-login":
 
-                    if (state.user) {
-                        showPage("profile");
+                    if (
+                        state.user
+                    ) {
+
+                        showPage(
+                            "profile"
+                        );
+
                     } else {
-                        openAuth("login");
+
+                        openAuth(
+                            "login"
+                        );
                     }
 
                     break;
 
+
+                /* -----------------------------------------
+                   DISCOVER
+                ----------------------------------------- */
+
                 case "start-building":
-                    showPage("discover");
+
+                    showPage(
+                        "discover"
+                    );
+
                     break;
+
 
                 case "retry-analysis":
 
                     $("#discoverForm")
-                        .requestSubmit();
+                        ?.requestSubmit();
 
                     break;
+
 
                 case "explore":
+
                     exploreOpportunity(
-                        actionElement.dataset.id
+                        actionElement
+                            .dataset
+                            .id
                     );
+
                     break;
 
+
                 case "close-opportunity":
+
                     closeOpportunityModal();
+
                     break;
+
 
                 case "save-opportunity":
 
                     await saveOpportunity(
-                        actionElement.dataset.id
+                        actionElement
+                            .dataset
+                            .id
                     );
 
                     break;
+
 
                 case "build-business":
 
                     await buildBusiness(
-                        actionElement.dataset.id
+                        actionElement
+                            .dataset
+                            .id
                     );
 
                     break;
+
+
+                /* -----------------------------------------
+                   WORKSPACE
+                ----------------------------------------- */
 
                 case "open-workspace":
 
                     state.currentBusinessId =
-                        actionElement.dataset.id;
+                        actionElement
+                            .dataset
+                            .id;
+
+                    showPage(
+                        "businesses"
+                    );
 
                     renderWorkspace(
-                        actionElement.dataset.id
+                        state.currentBusinessId
                     );
 
                     break;
+
 
                 case "back-businesses":
 
@@ -4355,11 +8557,13 @@ case "close-plans":
 
                     break;
 
+
                 case "save-notes":
 
                     await saveNotes();
 
                     break;
+
 
                 case "solve-problem":
 
@@ -4367,33 +8571,107 @@ case "close-plans":
 
                     break;
 
-                case "add-ai-task":
 
-                    await addAITask(
-                        actionElement.dataset.title,
-                        actionElement.dataset.description,
-                        actionElement.dataset.priority
+                case "ask-adaptation":
+
+                    await adaptProject();
+
+                    break;
+
+
+                case "apply-adaptation":
+
+                    await applyAdaptation(
+                        JSON.parse(
+                            actionElement
+                                .dataset
+                                .adaptation
+                        )
                     );
 
                     break;
 
-                case "assistant-question":
 
-                    showPage("assistant");
+                case "add-ai-task":
 
-                    $("#assistantInput").value =
-                        actionElement.dataset.question;
+                    await addAITask(
 
-                    $("#assistantForm")
-                        .requestSubmit();
+                        actionElement
+                            .dataset
+                            .title,
+
+                        actionElement
+                            .dataset
+                            .description,
+
+                        actionElement
+                            .dataset
+                            .priority
+
+                    );
 
                     break;
+
+
+                /* -----------------------------------------
+                   ASSISTANT
+                ----------------------------------------- */
+
+                case "assistant-question":
+
+                    showPage(
+                        "assistant"
+                    );
+
+
+                    if (
+                        $("#assistantInput")
+                    ) {
+
+                        $("#assistantInput")
+                            .value =
+                            actionElement
+                                .dataset
+                                .question;
+
+                    }
+
+
+                    $("#assistantForm")
+                        ?.requestSubmit();
+
+                    break;
+
+
+                /* -----------------------------------------
+                   PROFILE / PLANS
+                ----------------------------------------- */
 
                 case "save-profile":
 
                     await saveProfile();
 
                     break;
+
+
+                case "open-plans":
+
+                    openPlans();
+
+                    break;
+
+
+                case "close-plans":
+
+                    break;
+
+
+                case "purchase-plan":
+
+                    openPlans();
+
+                    break;
+
             }
 
         } catch (error) {
@@ -4403,8 +8681,11 @@ case "close-plans":
                 error
             );
 
+
             notify(
-                friendlyError(error),
+                friendlyError(
+                    error
+                ),
                 "error"
             );
         }
@@ -4413,59 +8694,48 @@ case "close-plans":
 
 
 /* =========================================================
-   PAGE BUTTONS
+   FORM EVENTS
 ========================================================= */
 
-$$(".nav-item").forEach(
-    button => {
-
-        button.addEventListener(
-            "click",
-            () =>
-                showPage(
-                    button.dataset.page
-                )
-        );
-    }
-);
-
-
-/* =========================================================
-   FORMS / INPUT EVENTS
-========================================================= */
-
-const authForm = $("#authForm");
-
-if (authForm) {
-    authForm.addEventListener(
+$("#authForm")
+    ?.addEventListener(
         "submit",
         handleAuth
     );
-};
+
 
 $("#discoverForm")
-    .addEventListener(
+    ?.addEventListener(
         "submit",
-        analyzeOpportunities
+        analyzeProject
     );
 
+
 $("#assistantForm")
-    .addEventListener(
+    ?.addEventListener(
         "submit",
         event => {
 
             event.preventDefault();
 
+
             const input =
                 $("#assistantInput");
 
+
             const question =
-                input.value.trim();
+                asText(
+                    input?.value
+                );
+
 
             if (!question)
                 return;
 
-            input.value = "";
+
+            input.value =
+                "";
+
 
             askAssistant(
                 question
@@ -4473,11 +8743,17 @@ $("#assistantForm")
         }
     );
 
+
 $("#reduceMotion")
-    .addEventListener(
+    ?.addEventListener(
         "change",
         saveMotionPreference
     );
+
+
+/* =========================================================
+   DISCOVER FORM INPUT EVENTS
+========================================================= */
 
 [
     "#budget",
@@ -4485,45 +8761,59 @@ $("#reduceMotion")
     "#skills",
     "#interests",
     "#vision",
+    "#additionalInfo",
     "#businessType",
     "#experience",
     "#goal"
-].forEach(selector => {
+]
+    .forEach(
+        selector => {
 
-    $(selector)?.addEventListener(
-        "input",
-        updateDiscoverProgress
+            $(selector)
+                ?.addEventListener(
+                    "input",
+                    updateDiscoverProgress
+                );
+
+
+            $(selector)
+                ?.addEventListener(
+                    "change",
+                    updateDiscoverProgress
+                );
+
+        }
     );
 
-    $(selector)?.addEventListener(
-        "change",
-        updateDiscoverProgress
-    );
-});
 
+/* =========================================================
+   TASK CHECKBOX EVENTS
+========================================================= */
 
 document.addEventListener(
     "change",
     event => {
 
-        const taskCheckbox =
+        const checkbox =
             event.target.closest(
                 "[data-task-id]"
             );
 
-        if (!taskCheckbox)
+
+        if (!checkbox)
             return;
 
+
         toggleTask(
-            taskCheckbox.dataset.taskId,
-            taskCheckbox.checked
+            checkbox.dataset.taskId,
+            checkbox.checked
         );
     }
 );
 
 
 /* =========================================================
-   CLOSE MENUS
+   PROFILE MENU CLOSE
 ========================================================= */
 
 document.addEventListener(
@@ -4537,8 +8827,32 @@ document.addEventListener(
         ) {
 
             $("#profileMenu")
-                ?.classList.add("hidden");
+                ?.classList
+                .add(
+                    "hidden"
+                );
         }
+    }
+);
+
+
+/* =========================================================
+   NAVIGATION EVENTS
+========================================================= */
+
+$$(
+    ".nav-item"
+).forEach(
+    button => {
+
+        button.addEventListener(
+            "click",
+            () =>
+                showPage(
+                    button.dataset.page
+                )
+        );
+
     }
 );
 
