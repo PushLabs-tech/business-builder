@@ -1747,12 +1747,10 @@ function updateDiscoverProgress() {
    AI REQUEST
 ========================================================= */
 
-/**
- * Centralized request helper for the Edge Function.
- *
- * The frontend never spends credits itself.
- * Credit spending happens server-side.
- */
+const AI_WORKER_URL =
+    "https://business-builder-ai-worker-production.up.railway.app";
+
+
 async function aiRequest(
     action,
     payload = {}
@@ -1776,6 +1774,7 @@ async function aiRequest(
 
 
     if (error) {
+
         throw error;
     }
 
@@ -1795,7 +1794,7 @@ async function aiRequest(
 
 
     /* =====================================================
-       START JOB
+       START AI JOB
     ===================================================== */
 
     let startResponse;
@@ -1829,12 +1828,12 @@ async function aiRequest(
             );
 
     } catch (
-        error
+        networkError
     ) {
 
         console.error(
             "AI worker connection error:",
-            error
+            networkError
         );
 
         throw new Error(
@@ -1877,7 +1876,7 @@ async function aiRequest(
         !startResponse.ok
     ) {
 
-        const message =
+        const serverMessage =
             startData
                 ?.error
                 ?.message ||
@@ -1909,7 +1908,7 @@ async function aiRequest(
 
 
         throw new Error(
-            message
+            serverMessage
         );
     }
 
@@ -1921,16 +1920,17 @@ async function aiRequest(
     ) {
 
         state.credits =
-            startData
-                .creditsRemaining;
+            startData.creditsRemaining;
 
         updateAuthUIState();
     }
 
 
     /*
-     * Normal immediate result.
+     * Worker can theoretically return
+     * an immediate result.
      */
+
     if (
         !startData?.pending
     ) {
@@ -1947,7 +1947,7 @@ async function aiRequest(
     if (!jobId) {
 
         throw new Error(
-            "The AI worker started a job but did not return a job ID."
+            "The AI worker started the job but did not return a job ID."
         );
     }
 
@@ -1957,6 +1957,158 @@ async function aiRequest(
         "info"
     );
 
+
+    /* =====================================================
+       POLL
+    ===================================================== */
+
+    const MAX_POLLS =
+        180;
+
+
+    for (
+        let attempt = 0;
+        attempt < MAX_POLLS;
+        attempt++
+    ) {
+
+        await new Promise(
+            resolve =>
+                setTimeout(
+                    resolve,
+                    2000
+                )
+        );
+
+
+        let statusResponse;
+
+
+        try {
+
+            statusResponse =
+                await fetch(
+                    `${AI_WORKER_URL}/ai/status/${encodeURIComponent(jobId)}`,
+                    {
+
+                        method:
+                            "GET",
+
+                        headers: {
+
+                            "Authorization":
+                                `Bearer ${session.access_token}`
+                        }
+                    }
+                );
+
+        } catch (
+            pollError
+        ) {
+
+            console.warn(
+                "AI status request failed:",
+                pollError
+            );
+
+            continue;
+        }
+
+
+        const statusRaw =
+            await statusResponse.text();
+
+
+        let statusData =
+            null;
+
+
+        try {
+
+            statusData =
+                statusRaw
+                    ? JSON.parse(
+                        statusRaw
+                    )
+                    : null;
+
+        } catch {
+
+            console.warn(
+                "AI status returned invalid JSON:",
+                statusRaw
+            );
+
+            continue;
+        }
+
+
+        if (
+            !statusResponse.ok
+        ) {
+
+            throw new Error(
+                statusData
+                    ?.error
+                    ?.message ||
+                `AI worker error (${statusResponse.status}).`
+            );
+        }
+
+
+        /*
+         * Job is still running.
+         */
+
+        if (
+            statusData?.pending
+        ) {
+
+            continue;
+        }
+
+
+        /*
+         * Update credits.
+         */
+
+        if (
+            typeof statusData
+                ?.creditsRemaining ===
+            "number"
+        ) {
+
+            state.credits =
+                statusData
+                    .creditsRemaining;
+
+            updateAuthUIState();
+        }
+
+
+        /*
+         * Finished.
+         */
+
+        notify(
+            "AI analysis complete.",
+            "success"
+        );
+
+
+        return statusData;
+    }
+
+
+    throw new Error(
+        "The AI job is taking longer than expected. Check My Projects again shortly."
+    );
+}
+
+
+/* =========================================================
+   PROJECT ANALYSIS
+========================================================= */
 
     /* =====================================================
        POLL JOB
