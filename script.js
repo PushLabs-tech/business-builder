@@ -1494,186 +1494,155 @@ function closePlans() {
    EDGE FUNCTION
 ========================================================= */
 
-
-async function aiRequest(action, payload = {}) {
+async function aiRequest(
+    action,
+    payload = {}
+) {
 
     if (!state.user) {
         throw new Error(
             "You must be logged in."
         );
     }
-    const currentCredits =
-    Number(state.credits ?? 0);
 
-if (currentCredits <= 0) {
 
-    openPlans();
-
-    throw new Error(
-        "You're out of AI credits."
-    );
-}
     const {
-        data: {
-            session
-        }
+        data,
+        error
     } =
-        await supabaseClient.auth.getSession();
+        await supabaseClient
+            .auth
+            .getSession();
 
-    if (!session?.access_token) {
+
+    if (error) {
+        throw error;
+    }
+
+
+    const session =
+        data?.session;
+
+
+    if (
+        !session?.access_token
+    ) {
 
         throw new Error(
             "Your login session has expired. Please log in again."
         );
     }
 
-    const requestId =
-        crypto.randomUUID();
 
-    const functionUrl =
-        `${SUPABASE_URL}/functions/v1/analyze-business`;
+    const response =
+        await fetch(
+            `${AI_WORKER_URL}/ai`,
+            {
+                method:
+                    "POST",
 
-    let response;
+                headers: {
 
-    try {
+                    "Content-Type":
+                        "application/json",
 
-        response =
-            await fetch(
-                functionUrl,
-                {
-                    method: "POST",
+                    "Authorization":
+                        `Bearer ${session.access_token}`
+                },
 
-                    headers: {
-                        "Content-Type":
-                            "application/json",
-
-                        "Authorization":
-                            `Bearer ${session.access_token}`,
-
-                        "apikey":
-                            SUPABASE_PUBLISHABLE_KEY
-                    },
-
-                    body:
-                        JSON.stringify({
-                            action,
-                            requestId,
-                            ...payload
-                        })
-                }
-            );
-
-    } catch (networkError) {
-
-        console.error(
-            "Edge Function network error:",
-            networkError
+                body:
+                    JSON.stringify({
+                        action,
+                        ...payload
+                    })
+            }
         );
-
-        throw new Error(
-            "Could not connect to the Business Builder AI server."
-        );
-    }
 
 
     const raw =
         await response.text();
 
-    let data = null;
+
+    let result =
+        null;
+
 
     try {
-        data =
+
+        result =
             raw
-                ? JSON.parse(raw)
+                ? JSON.parse(
+                    raw
+                )
                 : null;
+
     } catch {
 
         console.error(
-            "Non-JSON Edge Function response:",
+            "AI worker returned non-JSON:",
             raw
         );
-    }
-
-
-    if (!response.ok) {
-
-        console.error(
-            "Edge Function HTTP error:",
-            response.status,
-            data || raw
-        );
-
-        const serverMessage =
-            data?.error?.message ||
-            data?.message ||
-            "";
-
-        if (
-            response.status === 404
-        ) {
-            throw new Error(
-                "The analyze-business Edge Function was not found. Check that it is deployed with the exact name: analyze-business."
-            );
-        }
-
-        if (
-            response.status === 401
-        ) {
-            throw new Error(
-                "The Edge Function rejected your login session. Please log out and log in again."
-            );
-        }
-
-        if (
-    response.status === 402
-) {
-    openPlans();
-
-    return {
-        ok: false,
-        insufficientCredits: true
-    };
-}{
-
-    openPlans();
-
-    throw new Error(
-        serverMessage ||
-        "You don't have enough AI credits."
-    );
-}
 
         throw new Error(
-            serverMessage ||
-            `AI server error (${response.status}).`
-        );
-    }
-
-
-    if (!data?.ok) {
-
-        throw new Error(
-            data?.error?.message ||
-            "The AI server returned an invalid response."
+            "The AI worker returned an invalid response."
         );
     }
 
 
     if (
-        typeof data.creditsRemaining ===
+        !response.ok
+    ) {
+
+        const message =
+            result?.error?.message ||
+            `AI worker error (${response.status}).`;
+
+
+        if (
+            response.status ===
+            402
+        ) {
+
+            openPlans();
+
+            throw new Error(
+                "You don't have enough AI credits."
+            );
+        }
+
+
+        if (
+            response.status ===
+            401
+        ) {
+
+            throw new Error(
+                "Your login session is invalid. Please log in again."
+            );
+        }
+
+
+        throw new Error(
+            message
+        );
+    }
+
+
+    if (
+        typeof result
+            ?.creditsRemaining ===
         "number"
     ) {
 
         state.credits =
-            data.creditsRemaining;
+            result.creditsRemaining;
 
         updateAuthUIState();
     }
 
 
-    return data;
+    return result;
 }
-
 /* =========================================================
    DISCOVER
 ========================================================= */
